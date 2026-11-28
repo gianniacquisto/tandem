@@ -71,7 +71,6 @@ struct BoardView {
     label_options: Vec<LabelOption>,
     label_chip: Option<LabelChip>,
     assignee_options: Vec<AssigneeOption>,
-    label_rows: Vec<LabelRow>,
     /// The New form's Project select: every project, the focused one chosen.
     new_projects: Vec<NewProjectOption>,
     /// The New form's Label select: every label with its project, so the page
@@ -86,12 +85,6 @@ struct BoardView {
     /// The ticket sheet, drawn inside the board root so an htmx swap of the
     /// root carries both. `None` on the plain board.
     sheet: Option<askama::filters::Safe<String>>,
-}
-
-/// One label the board may rename.
-struct LabelRow {
-    name: String,
-    encoded: String,
 }
 
 pub(super) struct FiltersView {
@@ -497,13 +490,6 @@ fn render_board(
         new_labels,
         project_chosen: preset.is_some(),
         no_projects: projects.is_empty(),
-        label_rows: labels
-            .iter()
-            .map(|label| LabelRow {
-                name: label.clone(),
-                encoded: super::sheet::encode_component(label),
-            })
-            .collect(),
         empty,
         columns,
         sheet: None,
@@ -848,78 +834,4 @@ pub(super) async fn move_ticket(
         }
     }
     render_response(&context, &filters, None, &headers, StatusCode::OK)
-}
-
-/// Labels belong to the board, not to a ticket: the add and rename forms live in
-/// the board's label menu and answer with the board.
-pub(super) async fn add_label(
-    context: Context,
-    headers: HeaderMap,
-    form: Result<Form<Pairs>, FormRejection>,
-) -> Response {
-    let Ok(Form(pairs)) = form else {
-        return bad_request("the form could not be read");
-    };
-    let params = pairs_map(&pairs);
-    let filters = Filters::parse(&pairs);
-    // A label lives in a project: the board's project focus names it, and with
-    // no focus the refusal lists the projects.
-    let project = Some(filters.project.as_str()).filter(|name| !name.is_empty());
-    let name = field(&params, "name");
-    let outcome = context.board().add_label(name, project);
-    // The board write stands; a folder that was not made is the notice.
-    let vault_note = outcome.as_ref().ok().and_then(|_| {
-        crate::rpc::vault::added(&context.store, &context.board(), project, Some(name.trim()))
-    });
-    if outcome.is_ok() {
-        tracing::info!(
-            actor = ?context.actor.as_str(),
-            label = ?field(&params, "name"),
-            revision = context.revision(),
-            "label added"
-        );
-    }
-    let notice = outcome.err().map(|error| error.message()).or(vault_note);
-    render_response(&context, &filters, notice, &headers, StatusCode::OK)
-}
-
-pub(super) async fn rename_label(
-    context: Context,
-    Path(name): Path<String>,
-    headers: HeaderMap,
-    form: Result<Form<Pairs>, FormRejection>,
-) -> Response {
-    let Ok(Form(pairs)) = form else {
-        return bad_request("the form could not be read");
-    };
-    let params = pairs_map(&pairs);
-    let mut filters = Filters::parse(&pairs);
-    let to = field(&params, "to");
-    let before = crate::rpc::vault::names(&context.board());
-    let outcome = context.board().rename_label(&name, to, None);
-    let vault_note = outcome.as_ref().ok().and_then(|_| {
-        crate::rpc::vault::label_renamed(&context.store, &context.board(), &before, &name, to)
-    });
-    if outcome.is_ok() {
-        tracing::info!(
-            actor = ?context.actor.as_str(),
-            from = ?name,
-            to = ?to,
-            revision = context.revision(),
-            "label renamed"
-        );
-    }
-    if outcome.is_ok() && filters.labels.contains(&name) {
-        let renamed = to.trim().to_string();
-        let mut labels: Vec<String> = Vec::new();
-        for label in &filters.labels {
-            let label = if *label == name { &renamed } else { label };
-            if !labels.contains(label) {
-                labels.push(label.clone());
-            }
-        }
-        filters.labels = labels;
-    }
-    let notice = outcome.err().map(|error| error.message()).or(vault_note);
-    render_response(&context, &filters, notice, &headers, StatusCode::OK)
 }

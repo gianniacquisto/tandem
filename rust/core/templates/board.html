@@ -67,34 +67,6 @@
     </ul>
   </form>
 
-  <details class="menu labels-menu">
-    <summary class="menu__button menu__button--label">Labels</summary>
-    <div class="menu__panel menu__panel--form">
-      <p class="menu__title">New label</p>
-      <form class="label-form" method="post" action="/labels" hx-post="/labels"
-            hx-target="#board-root" hx-swap="outerHTML">
-        <input type="hidden" name="project" value="{{ form.project }}">
-        {% for label in form.labels %}<input type="hidden" name="label" value="{{ label }}">{% endfor %}
-        <input type="hidden" name="assignee" value="{{ form.assignee }}">
-        <input type="hidden" name="text" value="{{ form.text }}">
-        <input class="label-form__name" name="name" aria-label="New label name" placeholder="Label name" required>
-        <button class="label-form__save" type="submit">Add</button>
-      </form>
-      <p class="menu__title">Rename a label</p>
-      {% for label in label_rows %}
-      <form class="label-form" method="post" action="/labels/{{ label.encoded }}/rename"
-            hx-post="/labels/{{ label.encoded }}/rename" hx-target="#board-root" hx-swap="outerHTML">
-        <input type="hidden" name="project" value="{{ form.project }}">
-        {% for label in form.labels %}<input type="hidden" name="label" value="{{ label }}">{% endfor %}
-        <input type="hidden" name="assignee" value="{{ form.assignee }}">
-        <input type="hidden" name="text" value="{{ form.text }}">
-        <input class="label-form__name" name="to" aria-label="Name of label {{ label.name }}" value="{{ label.name }}">
-        <button class="label-form__save" type="submit">Save</button>
-      </form>
-      {% endfor %}
-    </div>
-  </details>
-
   <details class="menu new-menu">
     <summary class="menu__button menu__button--primary" aria-label="New ticket">
       <svg class="menu__icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10"/></svg>New

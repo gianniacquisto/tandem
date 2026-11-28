@@ -3389,61 +3389,6 @@ a.menu__option {
   margin: 0;
 }
 
-.labels-menu .menu__panel {
-  right: auto;
-  left: 0;
-  min-width: 300px;
-  gap: 6px;
-}
-
-.label-form {
-  display: flex;
-  gap: 6px;
-}
-
-.label-form__name,
-.label-form__key {
-  box-sizing: border-box;
-  height: 28px;
-  padding: 0 8px;
-  border: var(--hairline) solid var(--line);
-  border-radius: var(--radius-control);
-  background: var(--paper);
-  color: var(--ink);
-  font: inherit;
-  font-size: 13px;
-}
-
-.label-form__name {
-  flex: 1 1 auto;
-  min-width: 0;
-}
-
-.label-form__key {
-  flex: 0 0 56px;
-}
-
-.label-form__save {
-  height: 28px;
-  padding: 0 12px;
-  border: var(--hairline) solid var(--line);
-  border-radius: var(--radius-control);
-  background: var(--parchment);
-  color: var(--ink);
-  font: inherit;
-  font-size: 13px;
-  cursor: pointer;
-}
-
-.labels-menu .menu__panel {
-  max-height: min(70vh, 520px);
-  overflow-y: auto;
-}
-
-.label-form {
-  flex: none;
-}
-
 /* New: the one create button, top right of the board. */
 .new-menu {
   margin-left: auto;
@@ -6293,4 +6238,107 @@ div.relations__row {
 
 .sheet__field-note.is-notice {
   color: var(--ink-dim);
+}
+
+/* The Labels page: one section per project, rename commits on Enter or blur. */
+.labels__section {
+  margin: 0 0 var(--space-gutter);
+}
+
+.labels__list {
+  margin: 0 0 var(--space-label);
+  padding: 0;
+  list-style: none;
+}
+
+.labels__row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-label);
+  padding: var(--space-chip) 0;
+  border-bottom: var(--hairline) solid var(--line);
+}
+
+.labels__dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--label-tone, var(--accent));
+}
+
+.labels__row[data-tone="moss"] { --label-tone: var(--tone-moss); }
+.labels__row[data-tone="ember"] { --label-tone: var(--tone-ember); }
+.labels__row[data-tone="accent"] { --label-tone: var(--tone-accent); }
+.labels__row[data-tone="sun"] { --label-tone: var(--tone-sun); }
+.labels__row[data-tone="skin"] { --label-tone: var(--tone-skin); }
+.labels__row[data-tone="hill"] { --label-tone: var(--tone-hill); }
+.labels__row[data-tone="sky"] { --label-tone: var(--tone-sky); }
+
+.labels__name {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  height: var(--space-control);
+  padding: 0 var(--space-chip);
+  border: var(--hairline) solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--paper);
+  color: var(--ink);
+  font: inherit;
+  font-size: 14px;
+  text-overflow: ellipsis;
+}
+
+.labels__name:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.labels__name.is-failed {
+  border-color: var(--ember);
+}
+
+.labels__slot {
+  min-width: 6em;
+  color: var(--ink-dim);
+  font-size: 13px;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.labels__slot[data-state="saved"] {
+  color: var(--moss-deep);
+}
+
+.labels__slot[data-state="failed"] {
+  color: var(--ember-deep);
+}
+
+.labels__note {
+  grid-column: 2 / -1;
+  margin: 0;
+  color: var(--ember-deep);
+  font-size: 13px;
+}
+
+.labels__note.is-notice {
+  color: var(--ink-dim);
+}
+
+.labels__note[hidden] {
+  display: none;
+}
+
+.labels__add {
+  display: flex;
+  align-items: center;
+  gap: var(--space-label);
+}
+
+.labels__add .people__input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: var(--space-control);
+  font-size: 14px;
 }

@@ -1535,8 +1535,14 @@ async fn the_board_and_the_sheet_say_label_and_never_lane() {
 
     let (status, _, page) = get(&app, "/").await;
     assert_eq!(status, StatusCode::OK, "the board answers: {page}");
-    assert!(page.contains("labels-menu"), "the Labels menu is drawn");
-    assert!(page.contains(">Labels</summary>"), "the menu reads Labels");
+    assert!(
+        !page.contains("labels-menu"),
+        "the board's toolbar holds no Labels menu"
+    );
+    assert!(
+        page.contains("href=\"/labels\">Labels</a>"),
+        "the header menu links the Labels page"
+    );
     assert!(page.contains(">alpha<"), "the chip carries the label name");
     assert!(
         !page.to_lowercase().contains("lane"),
@@ -2328,7 +2334,7 @@ async fn post_ticket_label_moves_immediately_and_label_add_and_rename_update_cho
     let board = setup_board(&store);
     let ticket = by_title(&board, "Café alpha");
     let id = ticket.id.to_string();
-    let app = router(context(store));
+    let app = router(context(store.clone()));
 
     let (status, answer) = save_field(&app, &id, &field_body("label", "shared", "alpha")).await;
     assert_eq!(status, StatusCode::OK, "the label move answers: {answer}");
@@ -2342,8 +2348,18 @@ async fn post_ticket_label_moves_immediately_and_label_add_and_rename_update_cho
         "the label moves at once"
     );
 
-    let (status, _, answer) = send(&app, form_request("/labels", "name=gamma&project=Alpha")).await;
-    assert_eq!(status, StatusCode::OK, "the label add answers: {answer}");
+    let (status, headers, answer) =
+        send(&app, form_request("/labels", "name=gamma&project=Alpha")).await;
+    assert_eq!(
+        status,
+        StatusCode::SEE_OTHER,
+        "the label add answers: {answer}"
+    );
+    assert_eq!(
+        headers.get(header::LOCATION).and_then(|v| v.to_str().ok()),
+        Some("/labels"),
+        "the add goes back to the Labels page"
+    );
     assert!(
         board
             .labels()
@@ -2353,12 +2369,21 @@ async fn post_ticket_label_moves_immediately_and_label_add_and_rename_update_cho
         "the label is declared"
     );
     assert!(
-        answer.contains("value=\"gamma\""),
-        "the board's label menu carries the new label: {answer}"
+        store
+            .home()
+            .directory()
+            .join("notes")
+            .join("projects/Alpha/gamma")
+            .is_dir(),
+        "the label's notes folder is made"
     );
 
     let (status, _, answer) = send(&app, form_request("/labels/gamma/rename", "to=delta")).await;
     assert_eq!(status, StatusCode::OK, "the label rename answers: {answer}");
+    assert!(
+        answer.contains("data-state=\"saved\"") && answer.contains("data-was=\"delta\""),
+        "the rename answers a saved result: {answer}"
+    );
     let labels = board.labels().expect("the labels read");
     assert!(
         labels.iter().any(|label| label == "delta"),
@@ -2369,20 +2394,64 @@ async fn post_ticket_label_moves_immediately_and_label_add_and_rename_update_cho
         "the old name is gone"
     );
     assert!(
-        answer.contains("delta"),
-        "the board redraws the rename: {answer}"
+        store
+            .home()
+            .directory()
+            .join("notes")
+            .join("projects/Alpha/delta")
+            .is_dir(),
+        "the notes folder follows the rename"
     );
 
-    let (status, _, answer) = send(&app, form_request("/labels", "name=alpha&abbr=ALP")).await;
+    let (status, _, answer) = send(&app, form_request("/labels/delta/rename", "to=alpha")).await;
     assert_eq!(status, StatusCode::OK);
     assert!(
-        answer.contains("shell__notice"),
-        "a duplicate label draws a notice: {answer}"
+        answer.contains("data-state=\"failed\"") && answer.contains("already exists"),
+        "a rename onto a taken name fails with the domain's wording: {answer}"
+    );
+
+    let (status, _, page) = send(&app, form_request("/labels", "name=ALPHA&project=Alpha")).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(
+        page.contains("Not added:") && page.contains("already exists"),
+        "a duplicate add redraws the page with the refusal: {page}"
     );
     assert!(
-        answer.contains("already exists"),
-        "the notice carries the domain's wording: {answer}"
+        page.contains("value=\"ALPHA\""),
+        "the typed name is kept: {page}"
     );
+}
+
+#[tokio::test]
+async fn get_labels_lists_each_project_with_its_labels_and_counts() {
+    let _serial = ONE_AT_A_TIME.lock().await;
+    let sandbox = Sandbox::new("labels-page");
+    let store = sandbox.store();
+    let board = setup_board(&store);
+    board
+        .add_project("Gamma", None)
+        .expect("the project is added");
+    let app = router(context(store));
+
+    let (status, _, page) = get(&app, "/labels").await;
+    assert_eq!(status, StatusCode::OK, "the page answers: {page}");
+    for project in ["Alpha", "Beta", "Elsewhere", "Gamma"] {
+        assert!(page.contains(project), "{project} has a section: {page}");
+    }
+    assert!(
+        page.contains("data-saved=\"alpha\"") && page.contains("data-saved=\"beta\""),
+        "each label is a row: {page}"
+    );
+    assert!(
+        page.contains(" ticket"),
+        "each row carries its count: {page}"
+    );
+    assert!(
+        page.contains("Gamma has no labels yet."),
+        "an empty project says so: {page}"
+    );
+    assert!(page.contains("Back to the board"), "{page}");
+    assert!(!page.contains("data-live"), "the page has no change stream");
 }
 
 #[tokio::test]
@@ -3672,10 +3741,7 @@ async fn a_control_character_in_a_user_value_stays_on_one_escaped_line() {
     // A label name carrying a newline and an ESC: the log must escape both.
     let (status, _, _) = send(
         &app,
-        form_request(
-            "/labels",
-            "name=a%0Ab%1B%5B31m&project=Alpha&show_all=&assignee=&text=",
-        ),
+        form_request("/labels", "name=a%0Ab%1B%5B31m&project=Alpha"),
     )
     .await;
     assert_eq!(status, StatusCode::OK);
@@ -6376,6 +6442,7 @@ const ROUTE_TABLE: &[(&str, &str, &str)] = &[
     ("POST", "/tickets/{id}/status", "/tickets/abc/status"),
     ("POST", "/tickets/{id}/comments", "/tickets/abc/comments"),
     ("POST", "/tickets/{id}/field", "/tickets/abc/field"),
+    ("GET", "/labels", "/labels"),
     ("POST", "/labels", "/labels"),
     ("POST", "/labels/{name}/rename", "/labels/x/rename"),
     ("GET", "/tokens", "/tokens"),
@@ -6710,11 +6777,11 @@ async fn a_member_browser_write_records_the_member_and_an_owner_write_records_th
     let owner = sign_in_with(&app, TOKEN).await;
     assert_eq!(
         send(&app, add_label_form("by-member", &member)).await.0,
-        StatusCode::OK
+        StatusCode::SEE_OTHER
     );
     assert_eq!(
         send(&app, add_label_form("by-owner", &owner)).await.0,
-        StatusCode::OK
+        StatusCode::SEE_OTHER
     );
     assert_eq!(label_author(&store, "by-member").as_deref(), Some("alice"));
     assert_eq!(
@@ -9875,7 +9942,7 @@ async fn serve_start_creates_the_missing_folders_and_a_label_add_creates_its_own
     assert!(vault.join("projects/alpha/shared").is_dir());
 
     let (status, _, _) = send(&app, form_request("/labels", "name=gamma&project=Alpha")).await;
-    assert_eq!(status, StatusCode::OK);
+    assert_eq!(status, StatusCode::SEE_OTHER);
     assert!(vault.join("projects/alpha/gamma").is_dir());
 }
 
@@ -11332,34 +11399,6 @@ async fn a_card_move_and_a_sheet_open_keep_every_checked_label() {
             && sheet.contains("name=\"board_label\" value=\"beta\""),
         "the sheet opened over two labels carries both: {sheet}"
     );
-}
-
-#[tokio::test]
-async fn renaming_a_checked_label_keeps_it_checked_under_its_new_name() {
-    let _serial = ONE_AT_A_TIME.lock().await;
-    let sandbox = Sandbox::new("board-label-rename-filter");
-    let store = sandbox.store();
-    setup_board(&store);
-    let app = router(context(store));
-
-    let (status, _, page) = send(
-        &app,
-        form_request(
-            "/labels/beta/rename",
-            "to=gamma&project=&label=alpha&label=beta",
-        ),
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK, "the rename answers: {page}");
-    assert!(
-        page.contains("<input type=\"checkbox\" name=\"label\" value=\"gamma\" checked>"),
-        "gamma is checked: {page}"
-    );
-    assert!(
-        page.contains("<input type=\"checkbox\" name=\"label\" value=\"alpha\" checked>"),
-        "alpha stays checked: {page}"
-    );
-    assert!(page.contains("Label: alpha, gamma"), "{page}");
 }
 
 #[tokio::test]

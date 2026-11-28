@@ -380,20 +380,20 @@ impl SheetField {
 /// board, so nothing is swapped under the caret.
 #[derive(Template)]
 #[template(path = "field_result.html")]
-struct FieldResult {
-    field: &'static str,
-    state: &'static str,
-    was: String,
-    theirs: Option<String>,
-    reason: Option<String>,
+pub(super) struct FieldResult {
+    pub(super) field: &'static str,
+    pub(super) state: &'static str,
+    pub(super) was: String,
+    pub(super) theirs: Option<String>,
+    pub(super) reason: Option<String>,
     /// A created label's chip tone, for the script to draw the trigger with.
-    tone: Option<&'static str>,
+    pub(super) tone: Option<&'static str>,
     /// A side effect that did not land (the label's vault folder): shown as a
     /// plain line, the write stands.
-    notice: Option<String>,
+    pub(super) notice: Option<String>,
 }
 
-fn field_answer(result: FieldResult) -> Response {
+pub(super) fn field_answer(result: FieldResult) -> Response {
     match result.render() {
         Ok(html) => Html(html).into_response(),
         Err(error) => (

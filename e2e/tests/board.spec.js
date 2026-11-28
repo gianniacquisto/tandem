@@ -418,4 +418,48 @@ test.describe('Tandem serve browser suite', () => {
       await srv.stop();
     }
   });
+
+  test('13. the Labels page renames a label on Enter, the board and the notes folder follow, and a refused rename shows its reason until Escape', async ({ page }, testInfo) => {
+    const srv = await startServer();
+    try {
+      srv.cli(['label', 'add', '--project', 'Tandem', '--name', 'taken']);
+      await page.goto(`${srv.baseURL}/board`);
+      await expect(page.locator('.labels-menu')).toHaveCount(0);
+
+      await page.locator('.theme-menu summary').click();
+      await page.locator('.theme-menu a', { hasText: 'Labels' }).click();
+      await expect(page).toHaveURL(/\/labels$/);
+
+      const row = page.locator('[data-label-row][data-saved="ui"]');
+      const field = row.locator('[data-label-name]');
+      await expect(row.locator('[data-label-slot]')).toHaveText('1 ticket');
+
+      // A refused rename keeps the typed text, shows the reason, and Escape restores.
+      await field.fill('taken');
+      await field.press('Enter');
+      await expect(row.locator('[data-label-slot]')).toHaveText('Not saved');
+      await expect(row.locator('[data-label-note]')).toContainText('already exists');
+      await expect(field).toHaveValue('taken');
+      await field.press('Escape');
+      await expect(field).toHaveValue('ui');
+      await expect(row.locator('[data-label-slot]')).toHaveText('1 ticket');
+
+      // A rename on Enter saves, and the notes folder moves.
+      await field.fill('design');
+      await field.press('Enter');
+      const renamed = page.locator('[data-label-row][data-saved="design"]');
+      await expect(renamed.locator('[data-label-slot]')).toHaveText('Saved');
+      await expect.poll(() => require('node:fs').existsSync(require('node:path').join(srv.home, 'notes', 'projects', 'Tandem', 'design'))).toBe(true);
+
+      await page.getByRole('link', { name: 'Back to the board' }).click();
+      await expect(page.locator('.ticket-card__label').first()).toContainText('design');
+
+      await testInfo.attach('end-state', {
+        body: await page.screenshot({ fullPage: true }),
+        contentType: 'image/png',
+      });
+    } finally {
+      await srv.stop();
+    }
+  });
 });
