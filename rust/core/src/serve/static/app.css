@@ -3764,22 +3764,27 @@ a.menu__option {
   line-height: 1.65;
 }
 
-.lp--empty::before {
-  content: attr(data-placeholder);
-  color: var(--ink-dim);
-  pointer-events: none;
-}
-
-/* The slash hint: a zero-width box so the caret stays before the text. */
+/* The two empty-editor hints. Each is a zero-width box, so the caret blinks at
+ * the start of the line before the text, and neither can be selected or copied.
+ * The slash hint rides the focused empty line; the placeholder shows only on a
+ * surface that opts in (`data-placeholder-unfocused`) while it is unfocused. */
+.lp--empty[data-placeholder-unfocused]:not(:focus)::before,
 .lp:focus .lp__line--hint::before {
-  content: "Type / for commands" / "";
   display: inline-block;
   width: 0;
   overflow: visible;
   white-space: nowrap;
-  color: var(--ink-dim);
+  color: var(--ink-hint);
   pointer-events: none;
   user-select: none;
+}
+
+.lp--empty[data-placeholder-unfocused]:not(:focus)::before {
+  content: attr(data-placeholder) / "";
+}
+
+.lp:focus .lp__line--hint::before {
+  content: "Type / for commands" / "";
 }
 
 .lp__sr {

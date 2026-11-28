@@ -498,4 +498,106 @@ test.describe('Tandem serve browser suite', () => {
       await srv.stop();
     }
   });
+
+  test('15. an empty editor shows one faint hint on focus, the caret sits before it, and the hint is never selected or copied', async ({ page }, testInfo) => {
+    const srv = await startServer();
+    try {
+      const before = (el, prop) => el.evaluate((node, p) => getComputedStyle(node, '::before')[p], prop);
+      const caretOffset = (root) => root.evaluate((node) => {
+        const sel = window.getSelection();
+        const range = document.createRange();
+        range.setStart(node, 0);
+        range.setEnd(sel.anchorNode, sel.anchorOffset);
+        return { collapsed: sel.isCollapsed, offset: range.toString().length };
+      });
+
+      // A note: nothing unfocused, the slash hint alone when focused.
+      await page.goto(`${srv.baseURL}/notes?path=Index.md`);
+      const note = page.locator('#notes-root [data-live][data-live-ready]');
+      await expect(note).toBeVisible();
+      await note.click();
+      await page.keyboard.press('ControlOrMeta+a');
+      await page.keyboard.press('Delete');
+      await expect(note).toHaveClass(/lp--empty/);
+      const hintLine = note.locator('.lp__line--hint');
+      await expect(hintLine).toHaveCount(1);
+      expect(await before(note, 'content')).toBe('none');
+      expect(await before(hintLine, 'content')).toContain('Type / for commands');
+      expect(await before(hintLine, 'userSelect')).toBe('none');
+      expect(await caretOffset(note)).toEqual({ collapsed: true, offset: 0 });
+
+      // Select-all and copy never carry the hint.
+      await page.keyboard.press('ControlOrMeta+a');
+      expect(await page.evaluate(() => window.getSelection().toString())).not.toContain('Type / for commands');
+
+      // The first keystroke replaces the hint; the typed text is first on the line.
+      await page.keyboard.type('a');
+      await expect(hintLine).toHaveCount(0);
+      expect((await note.textContent()).startsWith('a')).toBe(true);
+      await page.keyboard.press('Backspace');
+      await expect(hintLine).toHaveCount(1);
+
+      // Unfocused and empty: no hint at all.
+      await note.blur();
+      expect(await before(hintLine, 'content')).toBe('none');
+      expect(await before(note, 'content')).toBe('none');
+
+      // The ticket description shows its placeholder unfocused, and the slash hint when focused.
+      const bare = JSON.parse(srv.cli(['ticket', 'add', '--project', 'Tandem', '--title', 'No brief yet']));
+      await page.goto(`${srv.baseURL}/tickets/${bare.id}`);
+      const desc = page.locator('.sheet__description-live[data-live-ready]');
+      await expect(desc).toBeVisible();
+      await expect(desc).toHaveClass(/lp--empty/);
+      expect(await before(desc, 'content')).toContain('Add a more detailed description');
+      await desc.click();
+      expect(await before(desc, 'content')).toBe('none');
+      await expect(desc.locator('.lp__line--hint')).toHaveCount(1);
+      expect(await caretOffset(desc)).toEqual({ collapsed: true, offset: 0 });
+      await page.keyboard.type('b');
+      expect((await desc.textContent()).startsWith('b')).toBe(true);
+      await page.keyboard.press('Backspace');
+
+      // The hint colour is its own token and stays visible in every palette.
+      const contrast = await desc.locator('.lp__line--hint').evaluate((node) => {
+        const lum = (rgb) => {
+          const c = rgb.match(/[\d.]+/g).slice(0, 3).map((v) => {
+            const x = Number(v) / 255;
+            return x <= 0.03928 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4);
+          });
+          return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+        };
+        const probe = document.createElement('span');
+        document.body.appendChild(probe);
+        const out = [];
+        for (const style of ['neutral', 'tandem', 'nord', 'gruvbox', 'solarized', 'catppuccin']) {
+          for (const theme of ['light', 'dark']) {
+            document.documentElement.setAttribute('data-style', style);
+            document.documentElement.setAttribute('data-theme', theme);
+            const root = getComputedStyle(document.documentElement);
+            probe.style.color = root.getPropertyValue('--ink-dim');
+            const dim = getComputedStyle(probe).color;
+            probe.style.color = root.getPropertyValue('--paper');
+            const paper = getComputedStyle(probe).color;
+            const hint = getComputedStyle(node, '::before').color;
+            const [a, b] = [lum(hint), lum(paper)].sort((x, y) => y - x);
+            out.push({ style, theme, same: hint === dim, ratio: (a + 0.05) / (b + 0.05) });
+          }
+        }
+        probe.remove();
+        return out;
+      });
+      expect(contrast).toHaveLength(12);
+      for (const row of contrast) {
+        expect(row.same, `${row.style} ${row.theme} hint differs from ink-dim`).toBe(false);
+        expect(row.ratio, `${row.style} ${row.theme} hint contrast`).toBeGreaterThanOrEqual(1.8);
+      }
+
+      await testInfo.attach('end-state', {
+        body: await page.screenshot({ fullPage: true }),
+        contentType: 'image/png',
+      });
+    } finally {
+      await srv.stop();
+    }
+  });
 });
