@@ -6253,7 +6253,7 @@ div.relations__row {
 
 .labels__row {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
   align-items: center;
   gap: var(--space-label);
   padding: var(--space-chip) 0;
@@ -6313,6 +6313,26 @@ div.relations__row {
 
 .labels__slot[data-state="failed"] {
   color: var(--ember-deep);
+}
+
+.labels__delete {
+  color: var(--ink-dim);
+  font-size: 13px;
+  text-decoration: none;
+}
+
+.labels__delete:hover {
+  color: var(--ember-deep);
+  text-decoration: underline;
+}
+
+.labels__delete:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.labels__confirm-title {
+  overflow-wrap: anywhere;
 }
 
 .labels__note {

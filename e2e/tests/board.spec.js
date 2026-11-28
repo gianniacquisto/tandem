@@ -462,4 +462,40 @@ test.describe('Tandem serve browser suite', () => {
       await srv.stop();
     }
   });
+  test('14. the Labels page deletes a label only after a confirm that names the tickets and the folder; Cancel changes nothing', async ({ page }, testInfo) => {
+    const srv = await startServer();
+    try {
+      const folder = require('node:path').join(srv.home, 'notes', 'projects', 'Tandem', 'ui');
+      await page.goto(`${srv.baseURL}/labels`);
+      const row = page.locator('[data-label-row][data-saved="ui"]');
+      await row.getByRole('link', { name: 'Delete label ui' }).click();
+      await expect(page).toHaveURL(/\/labels\/ui\/delete$/);
+      await expect(page.getByRole('heading', { name: 'Delete label "ui"?' })).toBeVisible();
+      await expect(page.getByText('1 ticket in Tandem loses this label.')).toBeVisible();
+      await expect(page.getByText('projects/Tandem/ui/')).toBeVisible();
+      await expect(page.getByText('This cannot be undone.')).toBeVisible();
+      await expect(page.getByRole('link', { name: 'Cancel' })).toBeFocused();
+
+      await page.getByRole('link', { name: 'Cancel' }).click();
+      await expect(page).toHaveURL(/\/labels$/);
+      await expect(row).toHaveCount(1);
+
+      await row.getByRole('link', { name: 'Delete label ui' }).click();
+      await page.getByRole('button', { name: 'Delete label' }).click();
+      await expect(page).toHaveURL(/\/labels\?notice=deleted$/);
+      await expect(page.getByText('The label was deleted.')).toBeVisible();
+      await expect(page.locator('[data-label-row][data-saved="ui"]')).toHaveCount(0);
+      expect(require('node:fs').existsSync(folder)).toBe(true);
+
+      await page.goto(`${srv.baseURL}/board`);
+      await expect(page.locator('.ticket-card__label')).toHaveCount(0);
+
+      await testInfo.attach('end-state', {
+        body: await page.screenshot({ fullPage: true }),
+        contentType: 'image/png',
+      });
+    } finally {
+      await srv.stop();
+    }
+  });
 });

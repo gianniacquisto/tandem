@@ -402,6 +402,10 @@ fn routes() -> Router<Arc<SessionContext>> {
         )
         .route("/labels", get(labels::list).post(labels::add_label))
         .route("/labels/{name}/rename", post(labels::rename_label))
+        .route(
+            "/labels/{name}/delete",
+            get(labels::delete_confirm).post(labels::delete_label),
+        )
         .route("/operator/v1/members/count", get(operator::count))
         .route("/operator/v1/members", post(operator::add))
         .route(
