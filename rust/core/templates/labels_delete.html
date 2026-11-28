@@ -1,0 +1,12 @@
+<section class="people">
+  <h1 class="people__title labels__confirm-title">Delete label "{{ name }}"?</h1>
+  <p class="people__lead">{{ tickets }}</p>
+  {%- if let Some(folder) = folder %}
+  <p class="people__lead">{{ folder }}</p>
+  {%- endif %}
+  <p class="people__lead">This cannot be undone.</p>
+  <form class="people__row" method="post" action="{{ action }}">
+    <a class="people__button" href="/labels" autofocus data-autofocus>Cancel</a>
+    <button class="people__button people__button--danger" type="submit">Delete label</button>
+  </form>
+</section>

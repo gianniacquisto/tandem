@@ -2455,6 +2455,138 @@ async fn get_labels_lists_each_project_with_its_labels_and_counts() {
 }
 
 #[tokio::test]
+async fn delete_label_confirms_with_real_counts_then_acts_and_keeps_the_notes() {
+    let _serial = ONE_AT_A_TIME.lock().await;
+    let sandbox = Sandbox::new("label-delete");
+    let store = sandbox.store();
+    let board = setup_board(&store);
+    board
+        .add_label("gamma", Some("Alpha"))
+        .expect("the label is added");
+    board
+        .add_label("empty", Some("Alpha"))
+        .expect("the label is added");
+    for status in [Status::Ready, Status::Backlog] {
+        board
+            .add(
+                "Gamma ticket",
+                AddTicket {
+                    label: Some("gamma"),
+                    status,
+                    ..AddTicket::default()
+                },
+            )
+            .expect("the ticket is added");
+    }
+    let done = board
+        .add(
+            "Gamma done",
+            AddTicket {
+                label: Some("gamma"),
+                ..AddTicket::default()
+            },
+        )
+        .expect("the ticket is added");
+    board
+        .complete(&done.id.to_string())
+        .expect("the ticket is completed");
+    let notes = vault(&store);
+    notes.create_folder("projects/Alpha/gamma").ok();
+    notes
+        .create("projects/Alpha/gamma/One.md")
+        .expect("the note is created");
+    let app = router(context(store.clone()));
+
+    let (status, _, page) = get(&app, "/labels").await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(
+        page.contains("href=\"/labels/gamma/delete\"")
+            && page.contains("aria-label=\"Delete label gamma\""),
+        "each row has a Delete link: {page}"
+    );
+
+    let (status, _, confirm) = get(&app, "/labels/gamma/delete").await;
+    assert_eq!(status, StatusCode::OK, "{confirm}");
+    assert!(
+        confirm.contains("Delete label \"gamma\"?"),
+        "the title names the label: {confirm}"
+    );
+    assert!(
+        confirm.contains("3 tickets in Alpha lose this label. They stay in Alpha with their refs."),
+        "the count includes the done ticket: {confirm}"
+    );
+    assert!(
+        confirm.contains("projects/Alpha/gamma/")
+            && confirm.contains("1 note stay in Notes")
+            && confirm.contains("This cannot be undone."),
+        "the folder fate and the warning: {confirm}"
+    );
+    assert!(
+        confirm.contains("data-autofocus"),
+        "Cancel has focus: {confirm}"
+    );
+
+    let (status, _, confirm) = get(&app, "/labels/empty/delete").await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(
+        confirm.contains("No ticket uses this label."),
+        "no tickets: {confirm}"
+    );
+    let _ = std::fs::remove_dir_all(store.home().directory().join("notes/projects/Alpha/empty"));
+    let (_, _, confirm) = get(&app, "/labels/empty/delete").await;
+    assert!(
+        !confirm.contains("The notes folder"),
+        "no folder, no folder sentence: {confirm}"
+    );
+
+    let (status, headers, answer) = send(&app, form_request("/labels/gamma/delete", "")).await;
+    assert_eq!(status, StatusCode::SEE_OTHER, "{answer}");
+    assert_eq!(
+        headers.get(header::LOCATION).and_then(|v| v.to_str().ok()),
+        Some("/labels?notice=deleted")
+    );
+    assert!(
+        !board
+            .labels()
+            .expect("the labels read")
+            .iter()
+            .any(|label| label == "gamma")
+    );
+    let kept = board
+        .list(&TicketQuery {
+            archived: crate::domain::Archived::Included,
+            ..TicketQuery::default()
+        })
+        .expect("the tickets read");
+    let mine: Vec<_> = kept
+        .iter()
+        .filter(|ticket| ticket.title.starts_with("Gamma"))
+        .collect();
+    assert_eq!(mine.len(), 3, "the tickets stay");
+    assert!(mine.iter().all(|ticket| ticket.label.is_none()));
+    assert!(
+        store
+            .home()
+            .directory()
+            .join("notes/projects/Alpha/gamma/One.md")
+            .is_file(),
+        "the folder and its note stay"
+    );
+
+    let (_, _, page) = get(&app, "/labels?notice=deleted").await;
+    assert!(page.contains("The label was deleted."), "{page}");
+    let (_, _, page) = get(&app, "/labels?notice=%3Cb%3Ex").await;
+    assert!(!page.contains("<b>x"), "no query text reaches the page");
+
+    let (status, _, page) = send(&app, form_request("/labels/gamma/delete", "")).await;
+    assert_eq!(status, StatusCode::OK, "an unknown label does not 500");
+    assert!(
+        page.contains("role=\"alert\"") && page.contains("gamma"),
+        "{page}"
+    );
+}
+
+#[tokio::test]
 async fn get_notes_renders_tree_focus_breadcrumb_and_markdown_preview_with_footer() {
     let _serial = ONE_AT_A_TIME.lock().await;
     let sandbox = Sandbox::new("notes-render");
@@ -5717,6 +5849,7 @@ async fn every_route_and_refusal_carries_the_security_headers() {
         "/tickets/x/field",
         "/labels",
         "/labels/x/rename",
+        "/labels/x/delete",
         "/notes/preview",
         "/notes/save",
         "/notes/create",
@@ -6445,6 +6578,8 @@ const ROUTE_TABLE: &[(&str, &str, &str)] = &[
     ("GET", "/labels", "/labels"),
     ("POST", "/labels", "/labels"),
     ("POST", "/labels/{name}/rename", "/labels/x/rename"),
+    ("GET", "/labels/{name}/delete", "/labels/x/delete"),
+    ("POST", "/labels/{name}/delete", "/labels/x/delete"),
     ("GET", "/tokens", "/tokens"),
     ("POST", "/tokens", "/tokens"),
     ("GET", "/tokens/{id}/revoke", "/tokens/1/revoke"),

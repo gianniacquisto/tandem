@@ -171,6 +171,35 @@ fn existing(notes: &Notes, project: &str, label: Option<&str>) -> Option<String>
     }
 }
 
+/// The project a label sits in on the board, for the pages that name it.
+pub(crate) fn project_name(board: &Board, label: &str) -> Option<String> {
+    project_of(&names(board), label).map(str::to_string)
+}
+
+/// The notes folder of a label as the vault spells it, with how many notes sit
+/// under it, or `None` when the label has no folder. The path comes from the
+/// vault, never from the request. Reads only: nothing is made or removed.
+pub(crate) fn label_folder(store: &Store, board: &Board, label: &str) -> Option<(String, usize)> {
+    let names = names(board);
+    let project = project_of(&names, label)?;
+    let vault = open_notes_text(store).ok()?;
+    let tree = vault.tree();
+    let projects = child(&tree, "projects")?;
+    let project = child(&projects.children, project)?;
+    let folder = child(&project.children, label)?;
+    Some((folder.path.clone(), count_notes(&folder.children)))
+}
+
+fn count_notes(nodes: &[NotesNode]) -> usize {
+    nodes
+        .iter()
+        .map(|node| match node.kind {
+            NodeKind::Note => 1,
+            NodeKind::Folder => count_notes(&node.children),
+        })
+        .sum()
+}
+
 /// The notes a run adds to its answer, in one line, or none.
 fn join(parts: Vec<String>) -> Option<String> {
     if parts.is_empty() {

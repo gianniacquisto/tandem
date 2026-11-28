@@ -5,6 +5,12 @@
   {%- if let Some(failure) = failure %}
   <p class="people__error" role="alert">{{ failure }}</p>
   {%- endif %}
+  {%- if let Some(alert) = alert %}
+  <p class="people__error" role="alert">{{ alert }}</p>
+  {%- endif %}
+  {%- if let Some(notice) = notice %}
+  <p class="people__copied" role="status">{{ notice }}</p>
+  {%- endif %}
   {%- if sections.is_empty() && failure.is_none() %}
   <p class="people__empty">There are no projects yet. Add one with <code>tandem-cli project add</code>.</p>
   {%- endif %}
@@ -20,6 +26,7 @@
         <span class="labels__dot" aria-hidden="true"></span>
         <input class="labels__name" name="to" value="{{ row.name }}" title="{{ row.name }}" aria-label="Name of label {{ row.name }}" autocomplete="off" data-label-name>
         <span class="labels__slot" data-label-slot role="status" aria-live="polite">{{ row.tickets }}</span>
+        <a class="labels__delete" href="/labels/{{ row.encoded }}/delete" aria-label="Delete label {{ row.name }}">Delete</a>
         <p class="labels__note" data-label-note hidden></p>
       </li>
       {%- endfor %}
