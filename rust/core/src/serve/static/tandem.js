@@ -922,6 +922,143 @@
     if (field) field.focus();
   });
 
+  // The Labels page (TAN-947): a label's name commits on Enter or blur, never
+  // per keystroke, because each rename moves a notes folder. The answer is the
+  // sheet's result fragment. An unchanged name sends nothing, a commit in flight
+  // is not sent twice, and a failed value is not re-sent by the blur that follows
+  // the Enter that failed: Escape puts back the saved name.
+  function labelParts(target) {
+    var row = closest(target, '[data-label-row]');
+    if (!row) return null;
+    return {
+      row: row,
+      input: row.querySelector('[data-label-name]'),
+      slot: row.querySelector('[data-label-slot]'),
+      note: row.querySelector('[data-label-note]')
+    };
+  }
+
+  function labelRest(parts) {
+    if (!parts.slot.hasAttribute('data-rest')) parts.slot.setAttribute('data-rest', parts.slot.textContent);
+    return parts.slot.getAttribute('data-rest');
+  }
+
+  function labelClear(parts) {
+    parts.input.classList.remove('is-failed');
+    parts.slot.textContent = labelRest(parts);
+    parts.slot.removeAttribute('data-state');
+    parts.note.textContent = '';
+    parts.note.classList.remove('is-notice');
+    parts.note.hidden = true;
+    parts.row.__failed = null;
+  }
+
+  function labelFailed(parts, value, reason) {
+    parts.row.__failed = value;
+    parts.input.classList.add('is-failed');
+    parts.slot.textContent = 'Not saved';
+    parts.slot.setAttribute('data-state', 'failed');
+    parts.note.textContent = 'Not saved: ' + reason.replace(/\.$/, '') + '. Escape puts back the saved name.';
+    parts.note.classList.remove('is-notice');
+    parts.note.hidden = false;
+  }
+
+  function commitLabel(parts, again) {
+    var row = parts.row;
+    var value = parts.input.value;
+    var saved = row.getAttribute('data-saved');
+    if (row.__busy) return;
+    if (value.trim() === saved) {
+      if (value !== saved) parts.input.value = saved;
+      labelClear(parts);
+      return;
+    }
+    // The blur after a failed Enter does not send the same refused name again.
+    if (!again && row.__failed === value) return;
+    row.__busy = true;
+    parts.input.classList.remove('is-failed');
+    parts.note.hidden = true;
+    parts.slot.textContent = 'Saving…';
+    parts.slot.setAttribute('data-state', 'saving');
+    var failed = function (reason) { return { state: 'failed', reason: reason }; };
+    fetch(row.getAttribute('data-path'), {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/x-www-form-urlencoded',
+        'HX-Request': 'true'
+      },
+      body: new URLSearchParams({ to: value }).toString()
+    })
+      .then(function (response) {
+        if (response.status === 401) {
+          signedOut();
+          return failed('you are signed out');
+        }
+        if (!response.ok) return failed('the server did not answer');
+        signedIn();
+        return response.text().then(function (html) {
+          var parsed = new DOMParser().parseFromString(html, 'text/html');
+          var result = parsed.querySelector('[data-field-result]');
+          if (!result) return failed('the server did not answer');
+          return {
+            state: result.getAttribute('data-state'),
+            was: result.getAttribute('data-was'),
+            reason: result.getAttribute('data-reason'),
+            notice: result.getAttribute('data-notice')
+          };
+        });
+      }, function () {
+        return failed('the server did not answer');
+      })
+      .then(function (answer) {
+        row.__busy = false;
+        if (!row.isConnected) return;
+        if (answer.state === 'saved') {
+          row.setAttribute('data-saved', answer.was);
+          row.setAttribute('data-path', '/labels/' + encodeURIComponent(answer.was) + '/rename');
+          parts.input.setAttribute('aria-label', 'Name of label ' + answer.was);
+          parts.input.title = answer.was;
+          if (parts.input.value === value) parts.input.value = answer.was;
+          labelClear(parts);
+          parts.slot.textContent = 'Saved';
+          parts.slot.setAttribute('data-state', 'saved');
+          if (answer.notice) {
+            parts.note.textContent = answer.notice;
+            parts.note.classList.add('is-notice');
+            parts.note.hidden = false;
+          }
+        } else {
+          labelFailed(parts, value, answer.reason || 'the server did not answer');
+        }
+      });
+  }
+
+  document.addEventListener('keydown', function (event) {
+    if (!event.target.matches || !event.target.matches('[data-label-name]')) return;
+    var parts = labelParts(event.target);
+    if (!parts) return;
+    if (event.key === 'Enter') {
+      if (event.isComposing || event.keyCode === 229) return;
+      event.preventDefault();
+      commitLabel(parts, true);
+    } else if (event.key === 'Escape') {
+      parts.input.value = parts.row.getAttribute('data-saved');
+      labelClear(parts);
+    }
+  });
+
+  document.addEventListener('focusout', function (event) {
+    if (!event.target.matches || !event.target.matches('[data-label-name]')) return;
+    var parts = labelParts(event.target);
+    if (parts) commitLabel(parts, false);
+  });
+
+  document.addEventListener('input', function (event) {
+    if (!event.target.matches || !event.target.matches('[data-label-name]')) return;
+    var parts = labelParts(event.target);
+    if (parts && !parts.row.__busy) labelClear(parts);
+  });
+
   // The title grows with its text; the description is a live surface.
   function growField(field) {
     if (window.CSS && CSS.supports && CSS.supports('field-sizing', 'content')) return;

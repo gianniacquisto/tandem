@@ -1,0 +1,43 @@
+<section class="people labels">
+  <p class="people__back"><a class="people__link" href="/board">Back to the board</a></p>
+  <h1 class="people__title">Labels</h1>
+  <p class="people__lead">A label belongs to one project. Renaming one changes it on every ticket and moves its notes folder. A name is saved when you press Enter or leave the field, and Escape puts back the saved name.</p>
+  {%- if let Some(failure) = failure %}
+  <p class="people__error" role="alert">{{ failure }}</p>
+  {%- endif %}
+  {%- if sections.is_empty() && failure.is_none() %}
+  <p class="people__empty">There are no projects yet. Add one with <code>tandem-cli project add</code>.</p>
+  {%- endif %}
+  {%- for section in sections %}
+  <section class="labels__section" aria-labelledby="labels-{{ loop.index }}">
+    <h2 class="people__subtitle" id="labels-{{ loop.index }}">{{ section.name }}</h2>
+    {%- if section.rows.is_empty() %}
+    <p class="people__empty">{{ section.name }} has no labels yet.</p>
+    {%- else %}
+    <ul class="labels__list">
+      {%- for row in section.rows %}
+      <li class="labels__row" data-label-row data-tone="{{ row.tone }}" data-saved="{{ row.name }}" data-path="/labels/{{ row.encoded }}/rename">
+        <span class="labels__dot" aria-hidden="true"></span>
+        <input class="labels__name" name="to" value="{{ row.name }}" title="{{ row.name }}" aria-label="Name of label {{ row.name }}" autocomplete="off" data-label-name>
+        <span class="labels__slot" data-label-slot role="status" aria-live="polite">{{ row.tickets }}</span>
+        <p class="labels__note" data-label-note hidden></p>
+      </li>
+      {%- endfor %}
+    </ul>
+    {%- endif %}
+    <form class="labels__add" method="post" action="/labels">
+      <input type="hidden" name="project" value="{{ section.name }}">
+      <label class="people__hidden" for="new-label-{{ loop.index }}">New label in {{ section.name }}</label>
+      <input class="people__input" id="new-label-{{ loop.index }}" name="name" value="{{ section.draft }}" placeholder="New label in {{ section.name }}" autocomplete="off" required
+        {%- if section.error.is_some() %} aria-describedby="labels-error-{{ loop.index }}"{% endif %}>
+      <button class="people__button" type="submit">Add</button>
+    </form>
+    {%- if let Some(error) = section.error %}
+    <p class="people__error" id="labels-error-{{ loop.index }}" role="alert">Not added: {{ error }}</p>
+    {%- endif %}
+    {%- if let Some(notice) = section.notice %}
+    <p class="people__copied" role="status">{{ notice }}</p>
+    {%- endif %}
+  </section>
+  {%- endfor %}
+</section>

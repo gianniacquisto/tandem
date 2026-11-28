@@ -50,6 +50,7 @@ mod board;
 mod events;
 mod export;
 mod guard;
+mod labels;
 mod login;
 mod markdown;
 mod mcp;
@@ -399,8 +400,8 @@ fn routes() -> Router<Arc<SessionContext>> {
             "/people/{name}/tokens/{id}/revoke",
             get(people::token_confirm).post(people::token_revoke),
         )
-        .route("/labels", post(board::add_label))
-        .route("/labels/{name}/rename", post(board::rename_label))
+        .route("/labels", get(labels::list).post(labels::add_label))
+        .route("/labels/{name}/rename", post(labels::rename_label))
         .route("/operator/v1/members/count", get(operator::count))
         .route("/operator/v1/members", post(operator::add))
         .route(
