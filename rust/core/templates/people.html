@@ -21,6 +21,7 @@
     <thead>
       <tr>
         <th scope="col">Name</th>
+        <th scope="col">Email</th>
         <th scope="col">Role</th>
         <th scope="col">Last signed in</th>
         <th scope="col">Personal tokens</th>
@@ -31,6 +32,7 @@
       {%- for row in rows %}
       <tr>
         <th scope="row" class="people__name">{{ row.name }}{% if row.you %} <span class="people__mark">You</span>{% endif %}</th>
+        <td>{% if row.cannot_sign_in %}<span class="people__reason">Cannot sign in yet: add their email.</span>{% else %}{{ row.email }}{% endif %}</td>
         <td>{{ row.role_label }}</td>
         <td>{{ row.last_seen }}</td>
         <td>{{ row.tokens }}</td>
@@ -54,7 +56,9 @@
           <a class="people__button people__button--danger" href="/people/{{ row.name }}/remove">Remove<span class="people__hidden"> {{ row.name }}</span></a>
           {%- endif %}
           <a class="people__link" href="/people/{{ row.name }}">Details<span class="people__hidden"> for {{ row.name }}</span></a>
+          {%- if !sso %}
           <a class="people__link" href="/people/{{ row.name }}/key">Reissue sign-in key<span class="people__hidden"> for {{ row.name }}</span></a>
+          {%- endif %}
         </td>
       </tr>
       {%- endfor %}
@@ -64,15 +68,27 @@
 
   <form class="people__form" method="post" action="/people">
     <h2 class="people__subtitle">Add a person</h2>
+    {%- if sso %}
+    <p class="people__hint">They sign in with the configured providers, using this email. There is no key to give them.</p>
+    {%- else %}
     <p class="people__hint">You get a sign-in key to give them. It is shown once.</p>
+    {%- endif %}
     <input type="hidden" name="key" value="{{ key }}">
     <label class="people__label" for="people-name">Name</label>
     <p class="people__hint" id="people-name-hint">Lowercase letters, digits and hyphens, up to 64. The name is on everything they do here, and it is never reused.</p>
-    <input class="people__input" id="people-name" type="text" name="name" value="{{ name }}" required autocomplete="off"
+    <input class="people__input" id="people-name" type="text" name="name" value="{{ name }}"{% if !sso %} required{% endif %} autocomplete="off"
       placeholder="ana"
       {%- if name_error.is_some() %} autofocus aria-invalid="true" aria-describedby="people-name-hint people-name-error"{% else %} aria-describedby="people-name-hint"{% endif %}>
     {%- if let Some(error) = name_error %}
     <p class="people__error" id="people-name-error">{{ error }}</p>
+    {%- endif %}
+    <label class="people__label" for="people-email">Email</label>
+    <p class="people__hint" id="people-email-hint">{% if sso %}Required: it is how they sign in. Leave the name empty to use the part before the @.{% else %}Optional. Used to sign in with a provider, if one is set up later.{% endif %}</p>
+    <input class="people__input" id="people-email" type="email" name="email" value="{{ email }}"{% if sso %} required{% endif %} autocomplete="off"
+      placeholder="ana@example.com"
+      {%- if email_error.is_some() %} autofocus aria-invalid="true" aria-describedby="people-email-hint people-email-error"{% else %} aria-describedby="people-email-hint"{% endif %}>
+    {%- if let Some(error) = email_error %}
+    <p class="people__error" id="people-email-error">{{ error }}</p>
     {%- endif %}
     <label class="people__label" for="people-role">Role</label>
     <select class="people__select" id="people-role" name="role"

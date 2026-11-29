@@ -25,7 +25,7 @@ use sha2::{Digest, Sha256};
 use tokio::sync::broadcast;
 
 use super::access_record::{AccessActor, append};
-use super::schema::has_table;
+use super::schema::{has_column, has_table};
 use super::{Result, Store, StoreError, translate};
 
 /// The fixed prefix of a personal token.
@@ -163,6 +163,10 @@ pub enum MemberError {
     /// The home has no live admin yet, so the first member must be one: a
     /// workspace is never left with members and no admin.
     NoAdmin,
+    /// The email does not look like one; the rule it broke.
+    EmailInvalid(&'static str),
+    /// A live member already holds that email.
+    EmailTaken,
     Store(StoreError),
 }
 
@@ -179,6 +183,8 @@ impl fmt::Display for MemberError {
             Self::NoAdmin => formatter.write_str(
                 "the first member must be an admin: a workspace needs one admin before anyone else joins",
             ),
+            Self::EmailInvalid(rule) => write!(formatter, "the email {rule}"),
+            Self::EmailTaken => formatter.write_str("another member already holds that email"),
             Self::Store(error) => error.fmt(formatter),
         }
     }
@@ -361,7 +367,7 @@ fn notify() {
     let _ = signal().send(());
 }
 
-fn member_from(row: &rusqlite::Row<'_>) -> rusqlite::Result<Option<Member>> {
+pub(super) fn member_from(row: &rusqlite::Row<'_>) -> rusqlite::Result<Option<Member>> {
     let id = row.get(0)?;
     let name = row.get(1)?;
     let role: String = row.get(2)?;
@@ -414,6 +420,122 @@ fn is_last_admin(connection: &Connection, id: i64) -> Result<bool> {
     Ok(is_admin && admins <= 1)
 }
 
+/// Whether any member row, live or removed, holds `name`, or it is reserved.
+pub(super) fn names_taken(connection: &Connection, name: &str) -> Result<bool> {
+    if RESERVED_NAMES.contains(&name) {
+        return Ok(true);
+    }
+    connection
+        .query_row("SELECT 1 FROM members WHERE name = ?1", [name], |_| {
+            Ok(true)
+        })
+        .optional()
+        .map_err(|error| translate(error, connection))
+        .map(|row| row.unwrap_or(false))
+}
+
+/// The one insert every door that adds a member runs, inside its transaction:
+/// the name is free, the first member is an admin, and team mode is set in the
+/// same write as the row and the access record's event.
+pub(super) fn insert_member(
+    connection: &Connection,
+    name: &str,
+    role: Role,
+    now: i64,
+    by: &AccessActor,
+) -> Result<std::result::Result<Member, MemberError>> {
+    if let Some(rule) = member_name_rule(name) {
+        return Ok(Err(MemberError::Invalid(rule)));
+    }
+    let taken: bool = connection
+        .query_row("SELECT 1 FROM members WHERE name = ?1", [name], |_| {
+            Ok(true)
+        })
+        .optional()
+        .map_err(|error| translate(error, connection))?
+        .unwrap_or(false);
+    if taken {
+        return Ok(Err(MemberError::Taken));
+    }
+    let admins: i64 = connection
+        .query_row(
+            "SELECT COUNT(*) FROM members WHERE role = 'admin' AND removed_at IS NULL",
+            [],
+            |row| row.get(0),
+        )
+        .map_err(|error| translate(error, connection))?;
+    if admins == 0 && role != Role::Admin {
+        return Ok(Err(MemberError::NoAdmin));
+    }
+    connection
+        .execute(
+            "INSERT INTO members (name, role, created_at) VALUES (?1, ?2, ?3)",
+            params![name, role.as_str(), now],
+        )
+        .map_err(|error| translate(error, connection))?;
+    let id = connection.last_insert_rowid();
+    connection
+        .execute(
+            "INSERT OR REPLACE INTO store_meta (key, value) VALUES (?1, 1)",
+            [TEAM_MODE_KEY],
+        )
+        .map_err(|error| translate(error, connection))?;
+    append(
+        connection,
+        by,
+        "member-added",
+        Some(name),
+        Some(role.as_str()),
+        None,
+        now,
+    )?;
+    Ok(Ok(Member {
+        id,
+        name: name.to_string(),
+        role,
+    }))
+}
+
+/// The longest member name.
+const MAX_NAME_CHARS: usize = 64;
+
+/// A member name proposed from an email: the local part lowercased, every run of
+/// characters that are not a letter or digit one hyphen, hyphens trimmed from
+/// both ends, cut to 64. A local part with no usable character is `member`. On a
+/// clash, `taken` says whether a name is held (by a live or a removed member, or
+/// reserved), and a number is added: `ana`, `ana-2`, `ana-3`. The one rule both
+/// the People screen and a sign-in that creates a member use.
+pub fn member_name_from_email(email: &str, taken: &dyn Fn(&str) -> bool) -> String {
+    let local = email.split('@').next().unwrap_or("").to_lowercase();
+    let mut base = String::new();
+    for character in local.chars() {
+        if character.is_ascii_lowercase() || character.is_ascii_digit() {
+            base.push(character);
+        } else if !base.ends_with('-') {
+            base.push('-');
+        }
+    }
+    let mut base = base.trim_matches('-').to_string();
+    base.truncate(MAX_NAME_CHARS);
+    let mut base = base.trim_matches('-').to_string();
+    if base.is_empty() {
+        base = "member".to_string();
+    }
+    if !taken(&base) {
+        return base;
+    }
+    for number in 2u32.. {
+        let suffix = format!("-{number}");
+        let mut stem = base.clone();
+        stem.truncate(MAX_NAME_CHARS - suffix.len());
+        let candidate = format!("{}{suffix}", stem.trim_end_matches('-'));
+        if !taken(&candidate) {
+            return candidate;
+        }
+    }
+    base
+}
+
 impl Store {
     /// Add a member as the owner (the home's holder). See [`Store::member_add_by`].
     pub fn member_add(
@@ -438,55 +560,7 @@ impl Store {
         if let Some(rule) = member_name_rule(name) {
             return Err(MemberError::Invalid(rule));
         }
-        self.session_write(|connection| {
-            let taken: bool = connection
-                .query_row("SELECT 1 FROM members WHERE name = ?1", [name], |_| {
-                    Ok(true)
-                })
-                .optional()
-                .map_err(|error| translate(error, connection))?
-                .unwrap_or(false);
-            if taken {
-                return Ok(Err(MemberError::Taken));
-            }
-            let admins: i64 = connection
-                .query_row(
-                    "SELECT COUNT(*) FROM members WHERE role = 'admin' AND removed_at IS NULL",
-                    [],
-                    |row| row.get(0),
-                )
-                .map_err(|error| translate(error, connection))?;
-            if admins == 0 && role != Role::Admin {
-                return Ok(Err(MemberError::NoAdmin));
-            }
-            connection
-                .execute(
-                    "INSERT INTO members (name, role, created_at) VALUES (?1, ?2, ?3)",
-                    params![name, role.as_str(), now],
-                )
-                .map_err(|error| translate(error, connection))?;
-            let id = connection.last_insert_rowid();
-            connection
-                .execute(
-                    "INSERT OR REPLACE INTO store_meta (key, value) VALUES (?1, 1)",
-                    [TEAM_MODE_KEY],
-                )
-                .map_err(|error| translate(error, connection))?;
-            append(
-                connection,
-                by,
-                "member-added",
-                Some(name),
-                Some(role.as_str()),
-                None,
-                now,
-            )?;
-            Ok(Ok(Member {
-                id,
-                name: name.to_string(),
-                role,
-            }))
-        })?
+        self.session_write(|connection| insert_member(connection, name, role, now, by))?
     }
 
     /// Remove a member as the owner. See [`Store::member_remove_by`].
@@ -524,6 +598,7 @@ impl Store {
                 "DELETE FROM member_signin_keys WHERE member_id = ?1",
                 &[&id],
             )?;
+            run("DELETE FROM member_identities WHERE member_id = ?1", &[&id])?;
             run(
                 "UPDATE members SET removed_at = ?2 WHERE id = ?1",
                 &[&id, &now],
@@ -964,6 +1039,10 @@ pub struct PersonSummary {
     pub member: Member,
     pub live_tokens: usize,
     pub last_signed_in: Option<i64>,
+    /// The email they sign in with, when one is set.
+    pub email: Option<String>,
+    /// The hosts of the identity providers they are linked at.
+    pub providers: Vec<String>,
 }
 
 /// What a name is in the store: a live member, a removed one (whose name stays
@@ -984,15 +1063,19 @@ impl Store {
                 if !has_table(connection, "members")? {
                     return Ok(Vec::new());
                 }
+                let email_column = has_column(connection, "members", "email")?;
+                let sql = format!(
+                    "SELECT m.id, m.name, m.role,
+                            (SELECT COUNT(*) FROM member_tokens t
+                             WHERE t.member_id = m.id AND t.revoked_at IS NULL),
+                            (SELECT MAX(s.last_used_at) FROM browser_sessions s
+                             WHERE s.member_id = m.id),
+                            {}
+                     FROM members m WHERE m.removed_at IS NULL ORDER BY m.id",
+                    if email_column { "m.email" } else { "NULL" }
+                );
                 let mut statement = connection
-                    .prepare(
-                        "SELECT m.id, m.name, m.role,
-                                (SELECT COUNT(*) FROM member_tokens t
-                                 WHERE t.member_id = m.id AND t.revoked_at IS NULL),
-                                (SELECT MAX(s.last_used_at) FROM browser_sessions s
-                                 WHERE s.member_id = m.id)
-                         FROM members m WHERE m.removed_at IS NULL ORDER BY m.id",
-                    )
+                    .prepare(&sql)
                     .map_err(|error| translate(error, connection))?;
                 let rows = statement
                     .query_map([], |row| {
@@ -1000,18 +1083,22 @@ impl Store {
                             member_from(row)?,
                             row.get::<_, i64>(3)?,
                             row.get::<_, Option<i64>>(4)?,
+                            row.get::<_, Option<String>>(5)?,
                         ))
                     })
                     .map_err(|error| translate(error, connection))?;
                 let mut people = Vec::new();
                 for row in rows {
-                    let (member, tokens, last) =
+                    let (member, tokens, last, email) =
                         row.map_err(|error| translate(error, connection))?;
                     if let Some(member) = member {
+                        let providers = super::identities::providers_of(connection, member.id)?;
                         people.push(PersonSummary {
                             member,
                             live_tokens: usize::try_from(tokens).unwrap_or(0),
                             last_signed_in: last,
+                            email,
+                            providers,
                         });
                     }
                 }

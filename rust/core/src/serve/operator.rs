@@ -50,10 +50,13 @@ fn store_failure(error: &dyn std::fmt::Debug) -> Response {
 
 fn member_failure(error: MemberError) -> Response {
     match error {
-        MemberError::Invalid(_) => fail(StatusCode::BAD_REQUEST, &error.to_string()),
-        MemberError::Taken | MemberError::LastAdmin | MemberError::NoAdmin => {
-            fail(StatusCode::CONFLICT, &error.to_string())
+        MemberError::Invalid(_) | MemberError::EmailInvalid(_) => {
+            fail(StatusCode::BAD_REQUEST, &error.to_string())
         }
+        MemberError::Taken
+        | MemberError::EmailTaken
+        | MemberError::LastAdmin
+        | MemberError::NoAdmin => fail(StatusCode::CONFLICT, &error.to_string()),
         MemberError::Store(error) => store_failure(&error),
     }
 }

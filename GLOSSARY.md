@@ -146,6 +146,14 @@ _Avoid_: asset, media file, resource
 A person using Tandem through the board in a browser.
 _Avoid_: user (ambiguous with the OS account), client, owner
 
+**Identity provider**:
+An outside service that vouches for who a person is, such as Google or a company's Okta, Entra, Keycloak or Authentik, through OpenID Connect. A serve with a provider configured is a relying party only: people sign in through the provider, and the serve never becomes one itself. Configured by environment variables, never stored.
+_Avoid_: SSO server, login service, OAuth server
+
+**Linked identity**:
+The `(issuer, subject)` pair an identity provider reports for a member, saved the first time that member signs in through it with the verified email the admin gave them. Later sign-ins match on the pair alone, so a changed email at the provider does not move the member. A member has one per provider, and removing the member removes them.
+_Avoid_: social login, connected account, SSO account
+
 **Agent**:
 A local AI coding agent (e.g. OpenCode, Claude Code) running as the same OS user on the same machine, interacting with Tandem through `tandem serve`'s `/mcp` endpoint.
 _Avoid_: bot, client, automation, user

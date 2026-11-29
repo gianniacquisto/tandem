@@ -30,7 +30,19 @@ A leading `~` in either override is expanded to your home directory, and a relat
 | Variable | Read by | Default | Meaning |
 | --- | --- | --- | --- |
 | `TANDEM_TOKEN` | `tandem serve`, `tandem-cli` | unset | **Serve:** the owner credential, at least 32 characters. Off loopback, every route but `/health`, `/login` and the static assets then wants `Authorization: Bearer <token>`, and a browser signs in once at `/login`. **CLI:** with `TANDEM_SERVER`, sent as the bearer header. The CLI refuses to send it over plain `http://` to a host that is not loopback, and never prints it. |
-| `TANDEM_PUBLIC_ORIGIN` | `tandem serve` | unset | The one origin a browser sees behind a TLS proxy, such as `https://board.example.com`. Same rules as [`--public-origin`](#tandem-serve); the flag wins when both are set. |
+| `TANDEM_PUBLIC_ORIGIN` | `tandem serve` | unset | The one origin a browser sees behind a TLS proxy, such as `https://board.example.com`. Same rules as [`--public-origin`](#tandem-serve); the flag wins when both are set. It is also what a single sign-on redirect address is built from. |
+
+### Single sign-on
+
+Optional, and only in token mode: with any provider below set, people sign in through it instead of pasting a key. Environment only: none of these is a flag, none is stored, and none is in an export. See [Single sign-on](self-hosting.md#single-sign-on) for the walkthrough.
+
+| Variable | Read by | Default | Meaning |
+| --- | --- | --- | --- |
+| `TANDEM_SSO_GOOGLE_CLIENT_ID`, `TANDEM_SSO_GOOGLE_CLIENT_SECRET` | `tandem serve` | unset | The Google preset: the OAuth client's id and secret. The issuer is fixed at `https://accounts.google.com`. Set both or neither. |
+| `TANDEM_SSO_OIDC_ISSUER`, `TANDEM_SSO_OIDC_CLIENT_ID`, `TANDEM_SSO_OIDC_CLIENT_SECRET` | `tandem serve` | unset | Any OpenID Connect provider (Okta, Entra, Google Workspace, Keycloak, Authentik). The issuer must be `https://`, with no query or fragment, and is compared exactly with the `issuer` in the provider's discovery document. Set all three or none. For a test, `http://localhost` and `http://127.0.0.1` are accepted. |
+| `TANDEM_SSO_SESSION_DAYS` | `tandem serve` | `7` | The most a provider sign-in lasts, `1` to `30` days, in addition to the 30 days of disuse every session has. |
+
+Both providers may be set at once; the login page then draws a tile for each. `TANDEM_SSO_GITHUB_*` and `TANDEM_SSO_APPLE_*` are reserved for later providers and read as nothing today. The redirect address a provider needs registered is `<TANDEM_PUBLIC_ORIGIN>/login/sso/google/callback`, or `/login/sso/oidc/callback` for the generic one. The serve calls a provider (discovery, keys and the code exchange) only while one is configured; with none it makes no outbound call.
 
 ### The operator API
 
@@ -71,7 +83,7 @@ The installer's modes and exit codes are in [install paths](install-paths.md#ins
 | `--host <ip>` | `127.0.0.1` | The address to bind. Must be an IP address, not a host name. A non-loopback address needs `TANDEM_TOKEN` or `--allow-unauthenticated`. |
 | `--port <port>` | `7700` | The port to bind. `0` asks the OS for a free one, and the server prints the port it got. |
 | `--open` | off | Open the board in the system browser once the server is listening. |
-| `--public-origin <origin>` | `TANDEM_PUBLIC_ORIGIN` | The origin a browser sends behind a TLS proxy: `https://host[:port]`, lowercase host, no path, no trailing slash, no userinfo. `:443` is dropped. Browser form writes and `/mcp` then accept that origin and no other. See [reverse proxy](reverse-proxy.md). |
+| `--public-origin <origin>` | `TANDEM_PUBLIC_ORIGIN` | The origin a browser sends behind a TLS proxy: `https://host[:port]`, lowercase host, no path, no trailing slash, no userinfo. `:443` is dropped. Browser form writes and `/mcp` then accept that origin and no other. The one `http` origin taken is `http://localhost[:port]` or `http://127.0.0.1[:port]`, for a test run of single sign-on. See [reverse proxy](reverse-proxy.md). |
 | `--allow-unauthenticated` | off | Bind a non-loopback address with no authentication at all, for a network you trust. Never use it on a public name. |
 
 The server stops on `SIGINT` (Ctrl-C) or `SIGTERM`. A changed setting takes effect at the next start.
@@ -87,6 +99,7 @@ Each page the server draws carries its release as `data-version` on `<html>`, so
 - `TANDEM_TOKEN` is set, off loopback, with fewer than 32 characters.
 - `--public-origin` or `TANDEM_PUBLIC_ORIGIN` is malformed, or is set while `--host` is loopback.
 - `TANDEM_OPERATOR_KEY` or `TANDEM_OPERATOR_KEY_NEXT` has fewer than 32 characters, equals `TANDEM_TOKEN`, or `_NEXT` is set without the first.
+- A single sign-on provider is half set (a client id with no secret, an issuer with no client), or is set outside token mode, or with no `TANDEM_PUBLIC_ORIGIN`; the generic issuer is not `https://`; a client secret equals `TANDEM_TOKEN` or the operator key; or `TANDEM_SSO_SESSION_DAYS` is not a whole number from 1 to 30. The line names the variable and never its value.
 - `--allow-unauthenticated` is given and the home holds members ([team mode](self-hosting.md)), which it would ignore, or its members cannot be read.
 
 No message ever prints a secret's value.

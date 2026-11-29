@@ -39,6 +39,7 @@ mod browser_sessions;
 mod diagnostics;
 mod export;
 mod home;
+mod identities;
 mod members;
 mod owner_links;
 pub(crate) mod private;
@@ -72,11 +73,12 @@ pub use diagnostics::{BackupHealth, Health, Pages, References, StoreInspection};
 pub(crate) use export::inspect_with;
 pub use export::{ExportCopy, Inspection, Refusal, inspect_unpacked};
 pub use home::{ENVIRONMENT, Home, HomeSource, LEGACY_NOTES_FOLDER, NOTES_FOLDER, user_home};
+pub use identities::{MemberSignIn, email_rule, issuer_host, normalize_email};
 pub use members::{
     CredentialKind, IssuedCredential, LabelRule, MAX_LABEL_CHARS, MAX_LIVE_TOKENS, Member,
     MemberError, MemberState, PersonSummary, Role, SIGNIN_KEY_PREFIX, TOKEN_PREFIX, TokenError,
-    TokenInfo, credential_digest, credential_kind, credentials_changed, member_name_rule,
-    token_label_rule,
+    TokenInfo, credential_digest, credential_kind, credentials_changed, member_name_from_email,
+    member_name_rule, token_label_rule,
 };
 pub use owner_links::{OWNER_LINK_SECONDS, owner_link_shape};
 pub use schema::CURRENT_VERSION;

@@ -26,7 +26,8 @@ use super::tokens::{TokenKeys, date, fresh_key, plain_failure, see_other, shell,
 use super::*;
 use crate::store::Member;
 use crate::store::{
-    AccessActor, AccessRow, MemberError, MemberState, Role, TokenInfo, member_name_rule, unix_now,
+    AccessActor, AccessRow, MemberError, MemberState, Role, TokenInfo, email_rule,
+    member_name_rule, normalize_email, unix_now,
 };
 
 const COULD_NOT_SAVE: &str = "Could not save. Nothing changed. Try again.";
@@ -36,6 +37,9 @@ const NAME_TAKEN: &str = "That name is already taken.";
 const ROLE_RULE: &str = "That role is not one of admin or member.";
 const FIRST_ADMIN: &str = "The first person must be an admin. Add an admin first.";
 const LAST_ADMIN: &str = "This is the only admin. Make someone else an admin first.";
+const EMAIL_RULE: &str = "Enter an email like name@example.com.";
+const EMAIL_TAKEN: &str = "Another person already has that email.";
+const EMAIL_NEEDED: &str = "Enter their email: it is how they sign in.";
 const NOT_FOUND_PERSON: &str = "That person was not found.";
 const NOT_FOUND_TOKEN: &str = "That token was not found.";
 const OWNER_LEAD: &str =
@@ -121,6 +125,11 @@ fn sentence(row: &AccessRow) -> String {
         "token-revoked" if who == target => format!("{who} revoked a personal token"),
         "token-revoked" => format!("{who} revoked a personal token of {target}"),
         "signin-key-issued" => format!("{who} issued a sign-in key for {target}"),
+        "member-email-set" if detail == "cleared" => {
+            format!("{who} removed the email of {target}")
+        }
+        "member-email-set" => format!("{who} set the email of {target}"),
+        "identity-linked" => format!("{target} signed in through {detail} for the first time"),
         "export" => format!("{who} exported the workspace"),
         other => format!("{who} {other}"),
     };
@@ -143,6 +152,10 @@ fn detail_notice(code: &str) -> Option<&'static str> {
     match code {
         "token-revoked" => Some("Token revoked."),
         "already-revoked" => Some("Already revoked."),
+        "added-sso" => Some("Added. They can now sign in with the configured providers."),
+        "email-saved" => Some("Email saved."),
+        "email-cleared" => Some("Email removed."),
+        "email-unchanged" => Some("Nothing changed."),
         _ => None,
     }
 }
@@ -166,7 +179,10 @@ struct PeopleView {
     name: String,
     role: String,
     key: String,
+    email: String,
+    sso: bool,
     name_error: Option<&'static str>,
+    email_error: Option<&'static str>,
     role_error: Option<&'static str>,
     record: Vec<String>,
     older: Option<String>,
@@ -174,6 +190,8 @@ struct PeopleView {
 
 struct PersonRow {
     name: String,
+    email: String,
+    cannot_sign_in: bool,
     role: &'static str,
     role_label: &'static str,
     you: bool,
@@ -190,6 +208,10 @@ struct PersonView {
     role_label: &'static str,
     last_seen: String,
     tokens: Vec<TokenRow>,
+    email: String,
+    email_error: Option<&'static str>,
+    providers: Vec<String>,
+    sso: bool,
 }
 
 struct TokenRow {
@@ -319,11 +341,19 @@ struct Draft {
     name: String,
     role: String,
     key: String,
+    email: String,
     name_error: Option<&'static str>,
+    email_error: Option<&'static str>,
     role_error: Option<&'static str>,
 }
 
 impl Draft {
+    /// The same draft, redrawn with the email the admin typed.
+    fn with_email(mut self, email: &str) -> Self {
+        self.email = email.to_string();
+        self
+    }
+
     fn clean(notice: Option<String>) -> Self {
         Self {
             notice,
@@ -331,7 +361,9 @@ impl Draft {
             name: String::new(),
             role: "member".to_string(),
             key: fresh_key(),
+            email: String::new(),
             name_error: None,
+            email_error: None,
             role_error: None,
         }
     }
@@ -344,7 +376,9 @@ impl Draft {
             name,
             role,
             key,
+            email: String::new(),
             name_error: None,
+            email_error: None,
             role_error: None,
         }
     }
@@ -356,7 +390,9 @@ impl Draft {
             name,
             role,
             key,
+            email: String::new(),
             name_error: None,
+            email_error: None,
             role_error: None,
         }
     }
@@ -396,12 +432,15 @@ async fn list_page(
         .iter()
         .filter(|person| person.member.role == Role::Admin)
         .count();
+    let sso = context.access.sso().is_some();
     let rows = people
         .iter()
         .map(|person| {
             let admin = person.member.role == Role::Admin;
             PersonRow {
                 name: person.member.name.clone(),
+                email: person.email.clone().unwrap_or_default(),
+                cannot_sign_in: sso && person.email.is_none(),
                 role: person.member.role.as_str(),
                 role_label: if admin { "Admin" } else { "Member" },
                 you: who.name() == Some(person.member.name.as_str()),
@@ -421,7 +460,10 @@ async fn list_page(
         name: draft.name,
         role: draft.role,
         key: draft.key,
+        email: draft.email,
+        sso,
         name_error: draft.name_error,
+        email_error: draft.email_error,
         role_error: draft.role_error,
         record: record.iter().map(sentence).collect(),
         older,
@@ -451,6 +493,7 @@ pub(super) async fn add(
         Ok(who) => who,
         Err(response) => return response,
     };
+    let sso = context.access.sso().is_some();
     let Some(params) = form_params(form) else {
         tracing::warn!("a person add was refused: the form could not be read");
         let draft = Draft::failed(COULD_NOT_SAVE, String::new(), "member".into(), fresh_key());
@@ -458,6 +501,8 @@ pub(super) async fn add(
     };
     let typed = field(&params, "name").to_string();
     let name = typed.trim().to_string();
+    let email_typed = field(&params, "email").to_string();
+    let email = normalize_email(&email_typed);
     let role_text = match field(&params, "role").trim() {
         "" => "member".to_string(),
         other => other.to_string(),
@@ -465,14 +510,16 @@ pub(super) async fn add(
     let key = field(&params, "key").to_string();
     if !well_formed_key(&key) {
         tracing::warn!("a person add was refused: the form carried no usable key");
-        let draft = Draft::failed(COULD_NOT_SAVE, typed, role_text, fresh_key());
+        let draft =
+            Draft::failed(COULD_NOT_SAVE, typed, role_text, fresh_key()).with_email(&email_typed);
         return list_page(&context, &who, None, draft, StatusCode::BAD_REQUEST).await;
-    }
+    };
     let Some(role) = Role::parse(&role_text) else {
         let draft = Draft {
             role_error: Some(ROLE_RULE),
             ..Draft::kept(typed, role_text, key)
-        };
+        }
+        .with_email(&email_typed);
         return list_page(
             &context,
             &who,
@@ -482,12 +529,38 @@ pub(super) async fn add(
         )
         .await;
     };
-    if let Some(rule) = member_name_rule(&name) {
+    // The name may be left empty when an email is given: it is proposed from it.
+    let name_rule = if name.is_empty() && !email.is_empty() {
+        None
+    } else {
+        member_name_rule(&name)
+    };
+    if let Some(rule) = name_rule {
         let draft = Draft {
             name_error: Some(name_sentence(rule)),
-            error: None,
             ..Draft::kept(typed, role_text, key)
-        };
+        }
+        .with_email(&email_typed);
+        return list_page(
+            &context,
+            &who,
+            None,
+            draft,
+            StatusCode::UNPROCESSABLE_ENTITY,
+        )
+        .await;
+    }
+    let email_problem = if email.is_empty() {
+        sso.then_some(EMAIL_NEEDED)
+    } else {
+        email_rule(&email).map(|_| EMAIL_RULE)
+    };
+    if let Some(problem) = email_problem {
+        let draft = Draft {
+            email_error: Some(problem),
+            ..Draft::kept(typed, role_text, key)
+        }
+        .with_email(&email_typed);
         return list_page(
             &context,
             &who,
@@ -506,69 +579,63 @@ pub(super) async fn add(
     let store = context.store.clone();
     let by = context.access_actor();
     let added = name.clone();
-    let result =
-        tokio::task::spawn_blocking(move || store.member_add_by(&added, role, unix_now(), &by))
-            .await;
+    let added_email = email.clone();
+    let result = tokio::task::spawn_blocking(move || {
+        store.member_add_with_email_by(&added, role, Some(added_email.as_str()), unix_now(), &by)
+    })
+    .await;
+    let retry = |name_error, email_error, status| {
+        let draft = Draft {
+            name_error,
+            email_error,
+            ..Draft::kept(typed.clone(), role_text.clone(), key.clone())
+        }
+        .with_email(&email_typed);
+        (draft, status)
+    };
     let member = match result {
         Ok(Ok(member)) => member,
-        Ok(Err(MemberError::Taken)) => {
-            keys.release("people", &key);
-            let draft = Draft {
-                name_error: Some(NAME_TAKEN),
-                ..Draft::kept(typed, role_text, key)
-            };
-            return list_page(
-                &context,
-                &who,
-                None,
-                draft,
-                StatusCode::UNPROCESSABLE_ENTITY,
-            )
-            .await;
-        }
-        Ok(Err(MemberError::Invalid(rule))) => {
-            keys.release("people", &key);
-            let draft = Draft {
-                name_error: Some(name_sentence(rule)),
-                ..Draft::kept(typed, role_text, key)
-            };
-            return list_page(
-                &context,
-                &who,
-                None,
-                draft,
-                StatusCode::UNPROCESSABLE_ENTITY,
-            )
-            .await;
-        }
-        Ok(Err(MemberError::NoAdmin)) => {
-            keys.release("people", &key);
-            let draft = Draft::failed(FIRST_ADMIN, typed, role_text, key);
-            return list_page(
-                &context,
-                &who,
-                None,
-                draft,
-                StatusCode::UNPROCESSABLE_ENTITY,
-            )
-            .await;
-        }
         Ok(Err(error)) => {
             keys.release("people", &key);
-            tracing::error!(error = ?error, "a person could not be added");
-            let draft = Draft::failed(COULD_NOT_SAVE, typed, role_text, key);
-            return list_page(
-                &context,
-                &who,
-                None,
-                draft,
-                StatusCode::INTERNAL_SERVER_ERROR,
-            )
-            .await;
+            let (draft, status) = match error {
+                MemberError::Taken => {
+                    retry(Some(NAME_TAKEN), None, StatusCode::UNPROCESSABLE_ENTITY)
+                }
+                MemberError::Invalid(rule) => retry(
+                    Some(name_sentence(rule)),
+                    None,
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                ),
+                MemberError::EmailTaken => {
+                    retry(None, Some(EMAIL_TAKEN), StatusCode::UNPROCESSABLE_ENTITY)
+                }
+                MemberError::EmailInvalid(_) => {
+                    retry(None, Some(EMAIL_RULE), StatusCode::UNPROCESSABLE_ENTITY)
+                }
+                MemberError::NoAdmin => {
+                    let draft =
+                        Draft::failed(FIRST_ADMIN, typed.clone(), role_text.clone(), key.clone())
+                            .with_email(&email_typed);
+                    (draft, StatusCode::UNPROCESSABLE_ENTITY)
+                }
+                other => {
+                    tracing::error!(error = ?other, "a person could not be added");
+                    let draft = Draft::failed(
+                        COULD_NOT_SAVE,
+                        typed.clone(),
+                        role_text.clone(),
+                        key.clone(),
+                    )
+                    .with_email(&email_typed);
+                    (draft, StatusCode::INTERNAL_SERVER_ERROR)
+                }
+            };
+            return list_page(&context, &who, None, draft, status).await;
         }
         Err(_) => {
             keys.release("people", &key);
-            let draft = Draft::failed(COULD_NOT_SAVE, typed, role_text, key);
+            let draft =
+                Draft::failed(COULD_NOT_SAVE, typed, role_text, key).with_email(&email_typed);
             return list_page(
                 &context,
                 &who,
@@ -580,6 +647,11 @@ pub(super) async fn add(
         }
     };
     tracing::info!(member = %member.name, "a person was added");
+
+    // With a provider configured there is no key: they sign in through it.
+    if sso {
+        return see_other(&format!("/people/{}?notice=added-sso", member.name));
+    }
 
     // Added and shown in one step: the key is minted for the person just added.
     let store = context.store.clone();
@@ -621,24 +693,30 @@ pub(super) async fn add(
     }
 }
 
-pub(super) async fn detail(
-    context: Context,
-    Path(name): Path<String>,
-    Query(params): Query<HashMap<String, String>>,
-) -> Response {
-    if let Err(response) = gate(&context) {
-        return response;
+/// The name a provider's host is shown as on a person's page.
+fn provider_label(host: &str) -> String {
+    if host == "accounts.google.com" {
+        "Google".to_string()
+    } else {
+        host.to_string()
     }
-    let member = match live_person(&context, &name).await {
-        Ok(member) => member,
-        Err(response) => return response,
-    };
-    let people = match people(&context).await {
+}
+
+/// A person's page, with the email field drawn from `typed` when the admin's
+/// last try failed, else from the stored email.
+async fn detail_page(
+    context: &Context,
+    member: &Member,
+    notice: Option<&'static str>,
+    typed: Option<(&str, &'static str)>,
+    status: StatusCode,
+) -> Response {
+    let people = match people(context).await {
         Ok(people) => people,
         Err(response) => return response,
     };
     let Some(summary) = people.iter().find(|person| person.member.id == member.id) else {
-        return already_removed(&context, &name);
+        return already_removed(context, &member.name);
     };
     let store = context.store.clone();
     let person = member.name.clone();
@@ -648,7 +726,7 @@ pub(super) async fn detail(
             _ => return plain_failure(),
         };
     let view = PersonView {
-        notice: detail_notice(field(&params, "notice")),
+        notice,
         name: member.name.clone(),
         role_label: if member.role == Role::Admin {
             "Admin"
@@ -670,8 +748,114 @@ pub(super) async fn detail(
                     .map_or_else(|| "Never used".to_string(), date),
             })
             .collect(),
+        email: match typed {
+            Some((text, _)) => text.to_string(),
+            None => summary.email.clone().unwrap_or_default(),
+        },
+        email_error: typed.map(|(_, error)| error),
+        providers: summary
+            .providers
+            .iter()
+            .map(|host| provider_label(host))
+            .collect(),
+        sso: context.access.sso().is_some(),
     };
-    page(&context, view.render(), StatusCode::OK)
+    page(context, view.render(), status)
+}
+
+pub(super) async fn detail(
+    context: Context,
+    Path(name): Path<String>,
+    Query(params): Query<HashMap<String, String>>,
+) -> Response {
+    if let Err(response) = gate(&context) {
+        return response;
+    }
+    let member = match live_person(&context, &name).await {
+        Ok(member) => member,
+        Err(response) => return response,
+    };
+    detail_page(
+        &context,
+        &member,
+        detail_notice(field(&params, "notice")),
+        None,
+        StatusCode::OK,
+    )
+    .await
+}
+
+/// `POST /people/{name}/email`: set, change or clear a person's email. A change
+/// never unlinks a sign-in already linked.
+pub(super) async fn set_email(
+    context: Context,
+    Path(name): Path<String>,
+    form: Result<Form<HashMap<String, String>>, FormRejection>,
+) -> Response {
+    if let Err(response) = gate(&context) {
+        return response;
+    }
+    let member = match live_person(&context, &name).await {
+        Ok(member) => member,
+        Err(response) => return response,
+    };
+    let params = form_params(form).unwrap_or_default();
+    let typed = field(&params, "email").to_string();
+    let email = normalize_email(&typed);
+    if !email.is_empty() && email_rule(&email).is_some() {
+        return detail_page(
+            &context,
+            &member,
+            None,
+            Some((&typed, EMAIL_RULE)),
+            StatusCode::UNPROCESSABLE_ENTITY,
+        )
+        .await;
+    }
+    let store = context.store.clone();
+    let by = context.access_actor();
+    let target = name.clone();
+    let value = email.clone();
+    let result = tokio::task::spawn_blocking(move || {
+        store.member_set_email_by(
+            &target,
+            (!value.is_empty()).then_some(value.as_str()),
+            unix_now(),
+            &by,
+        )
+    })
+    .await;
+    match result {
+        Ok(Ok(true)) if email.is_empty() => {
+            see_other(&format!("/people/{name}?notice=email-cleared"))
+        }
+        Ok(Ok(true)) => see_other(&format!("/people/{name}?notice=email-saved")),
+        Ok(Ok(false)) => see_other(&format!("/people/{name}?notice=email-unchanged")),
+        Ok(Err(MemberError::EmailTaken)) => {
+            detail_page(
+                &context,
+                &member,
+                None,
+                Some((&typed, EMAIL_TAKEN)),
+                StatusCode::UNPROCESSABLE_ENTITY,
+            )
+            .await
+        }
+        Ok(Err(MemberError::EmailInvalid(_))) => {
+            detail_page(
+                &context,
+                &member,
+                None,
+                Some((&typed, EMAIL_RULE)),
+                StatusCode::UNPROCESSABLE_ENTITY,
+            )
+            .await
+        }
+        _ => {
+            tracing::error!("an email could not be saved");
+            plain_failure()
+        }
+    }
 }
 
 fn confirm(
@@ -702,6 +886,10 @@ pub(super) async fn key_confirm(context: Context, Path(name): Path<String>) -> R
     if let Err(response) = gate(&context) {
         return response;
     }
+    // With a provider configured the People screen issues no sign-in keys.
+    if context.access.sso().is_some() {
+        return StatusCode::NOT_FOUND.into_response();
+    }
     if let Err(response) = live_person(&context, &name).await {
         return response;
     }
@@ -721,6 +909,9 @@ pub(super) async fn key_confirm(context: Context, Path(name): Path<String>) -> R
 pub(super) async fn key_reissue(context: Context, Path(name): Path<String>) -> Response {
     if let Err(response) = gate(&context) {
         return response;
+    }
+    if context.access.sso().is_some() {
+        return StatusCode::NOT_FOUND.into_response();
     }
     if let Err(response) = live_person(&context, &name).await {
         return response;

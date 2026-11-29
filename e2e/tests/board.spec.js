@@ -760,4 +760,95 @@ test.describe('Tandem serve browser suite', () => {
       await srv.stop();
     }
   });
+
+  test('19. an admin adds a person by email, who signs in through the SSO tile at the fake issuer and lands on the board as themselves, and an unknown person is refused', async ({ page, browserName }, testInfo) => {
+    test.skip(browserName === 'webkit', 'WebKit on Linux does not keep a Secure cookie over http://localhost');
+    const srv = await startServer({ sso: true });
+    try {
+      // The owner link is the bootstrap: the token form is gone with a provider set.
+      await page.goto(srv.ownerLink());
+      await page.getByRole('button', { name: 'Sign in as owner' }).click();
+      await expect(page).toHaveURL(/\/board/);
+
+      // Add the first admin by email: no name, and no key is shown.
+      await page.goto(`${srv.baseURL}/people`);
+      await page.getByLabel('Email', { exact: true }).fill('ada@example.com');
+      await page.getByLabel('Role', { exact: true }).selectOption('admin');
+      await page.getByRole('button', { name: 'Add person' }).click();
+      await expect(page).toHaveURL(/\/people\/ada\?notice=added-sso/);
+      await expect(page.getByText('They can now sign in with the configured providers.')).toBeVisible();
+      await expect(page.getByText('tdk_')).toHaveCount(0);
+
+      // A second browser: the login page is the tile alone.
+      const other = await page.context().browser().newContext();
+      const second = await other.newPage();
+      await second.goto(`${srv.baseURL}/login`);
+      await expect(second.getByRole('heading', { name: 'Sign in to Tandem' })).toBeVisible();
+      await expect(second.locator('input[type="password"]')).toHaveCount(0);
+      const tile = second.getByRole('link', { name: 'Sign in with SSO' });
+      await expect(tile).toBeVisible();
+
+      // The page in the neutral and tandem palettes, light and dark, and at a phone width.
+      for (const style of ['neutral', 'tandem']) {
+        for (const theme of ['light', 'dark']) {
+          await second.evaluate(([s, t]) => {
+            document.documentElement.setAttribute('data-style', s);
+            document.documentElement.setAttribute('data-theme', t);
+          }, [style, theme]);
+          await testInfo.attach(`login-${style}-${theme}`, {
+            body: await second.screenshot(),
+            contentType: 'image/png',
+          });
+        }
+      }
+      await second.setViewportSize({ width: 375, height: 700 });
+      expect(await second.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
+      await testInfo.attach('login-375px', { body: await second.screenshot(), contentType: 'image/png' });
+      await second.setViewportSize({ width: 1280, height: 720 });
+      await tile.click();
+
+      // At the fake issuer the person signs in as the email the admin added.
+      await expect(second.getByRole('heading', { name: 'Fake issuer' })).toBeVisible();
+      await second.getByLabel('Email').fill('Ada@Example.com');
+      await second.getByRole('button', { name: 'Sign in at the fake issuer' }).click();
+      await expect(second).toHaveURL(/\/board/);
+      await expect(second.locator('.board__column[data-status="backlog"] .ticket-card')).toContainText('First card');
+
+      // They are themselves, not the owner: Account names them and the way in,
+      // and a write from the board lands.
+      await second.locator('.ticket-card', { hasText: 'First card' }).click();
+      const editor = second.locator('.sheet [data-comment-live]');
+      await editor.click();
+      await second.keyboard.type('Signed in through the provider');
+      await second.keyboard.press('ControlOrMeta+Enter');
+      await expect(second.locator('.sheet__comment')).toContainText('Signed in through the provider');
+      await second.goto(`${srv.baseURL}/account`);
+      await expect(second.getByRole('heading', { name: 'ada', level: 1 })).toBeVisible();
+      await expect(second.getByText('Single sign-on', { exact: true })).toBeVisible();
+
+      // The admin's People page shows the link in the access record.
+      await page.goto(`${srv.baseURL}/people`);
+      await expect(page.getByText(/ada signed in through 127\.0\.0\.1:\d+ for the first time/)).toBeVisible();
+      await other.close();
+
+      // An unknown person is refused, with no session.
+      const stranger = await page.context().browser().newContext();
+      const third = await stranger.newPage();
+      await third.goto(`${srv.baseURL}/login`);
+      await third.getByRole('link', { name: 'Sign in with SSO' }).click();
+      await third.getByLabel('Email').fill('stranger@example.com');
+      await third.getByRole('button', { name: 'Sign in at the fake issuer' }).click();
+      await expect(third.getByRole('alert')).toContainText('That account cannot sign in here. Ask an admin of this workspace to add you.');
+      await third.goto(`${srv.baseURL}/board`);
+      await expect(third).toHaveURL(/\/login/);
+      await stranger.close();
+
+      await testInfo.attach('end-state', {
+        body: await page.screenshot({ fullPage: true }),
+        contentType: 'image/png',
+      });
+    } finally {
+      await srv.stop();
+    }
+  });
 });

@@ -4425,6 +4425,8 @@ a.menu__option {
   align-items: center;
   justify-content: center;
   min-height: 100vh;
+  /* The page's own width floor is the board's; a sign-in page fits a phone. */
+  min-width: 0;
   margin: 0;
   background: var(--parchment);
   color: var(--ink);
@@ -4523,6 +4525,72 @@ a.menu__option {
 
 .login__notice {
   margin: 0 0 var(--space-label);
+}
+
+/* The single sign-on page (ADR 0058): a heading and a grid of provider tiles on
+   the page background, no card, no form. One provider is one wide tile; two sit
+   side by side; three in a row; four in two rows of two. */
+.login__sso {
+  width: min(420px, calc(100vw - 32px));
+}
+
+.login__heading {
+  margin: 0 0 20px;
+  font-size: 20px;
+  font-weight: 600;
+  text-align: center;
+}
+
+.login__tiles {
+  display: grid;
+  gap: var(--space-label);
+}
+
+.login__tiles--2,
+.login__tiles--4 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.login__tiles--3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.login__tile {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-chip);
+  min-height: 72px;
+  padding: var(--space-label);
+  border: var(--hairline) solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 400;
+  text-decoration: none;
+}
+
+.login__tile:hover {
+  background: var(--sand);
+}
+
+.login__tile:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.login__tiles--1 .login__tile {
+  flex-direction: row;
+  gap: var(--space-label);
+}
+
+.login__logo {
+  width: 24px;
+  height: 24px;
+  flex: none;
 }
 
 /* The made-once token page and the revoke confirm (CUT-41): one reading column in the shell. */

@@ -486,6 +486,7 @@ mod schema {
                 "browser_sessions",
                 "comments",
                 "labels",
+                "member_identities",
                 "member_signin_keys",
                 "member_tokens",
                 "members",
@@ -1418,7 +1419,7 @@ mod schema {
         probe(&sandbox.store(), &Actor::Human, "migrates");
         let connection = sandbox.connection();
         assert_eq!(version(&connection).unwrap(), Some(CURRENT_VERSION));
-        assert_eq!(CURRENT_VERSION, 17);
+        assert_eq!(CURRENT_VERSION, 18);
         assert!(!has_column(&connection, "labels", "key").unwrap());
         assert!(!has_column(&connection, "labels", "last_number").unwrap());
         assert!(has_column(&connection, "projects", "key").unwrap());
@@ -3292,7 +3293,7 @@ mod members {
         let connection = sandbox.connection();
         assert_eq!(MEMBERS_VERSION, 14);
         assert_eq!(version(&connection).unwrap(), Some(CURRENT_VERSION));
-        assert_eq!(CURRENT_VERSION, 17);
+        assert_eq!(CURRENT_VERSION, 18);
         for table in ["members", "member_tokens", "member_signin_keys"] {
             assert!(has_table(&connection, table).unwrap(), "{table}");
         }
@@ -4180,7 +4181,7 @@ mod access {
         let connection = sandbox.connection();
         assert_eq!(ACCESS_RECORD_VERSION, 15);
         assert_eq!(version(&connection).unwrap(), Some(CURRENT_VERSION));
-        assert_eq!(CURRENT_VERSION, 17);
+        assert_eq!(CURRENT_VERSION, 18);
         assert!(has_table(&connection, "access_record").unwrap());
         assert_eq!(
             count(&sandbox, "SELECT COUNT(*) FROM access_record"),
@@ -4254,7 +4255,7 @@ mod owner_links {
         probe(&sandbox.store(), &Actor::Human, "migrates");
 
         let connection = sandbox.connection();
-        assert_eq!(version(&connection).unwrap(), Some(17));
+        assert_eq!(version(&connection).unwrap(), Some(18));
         assert!(has_table(&connection, "owner_links").unwrap());
     }
 
@@ -4374,5 +4375,367 @@ mod owner_links {
         assert_eq!(rows, 0);
         let digest = credential_digest(&code);
         assert!(!bytes.windows(digest.len()).any(|w| w == digest.as_bytes()));
+    }
+}
+
+// MARK: - The email, the linked identities and the session ceiling (TAN-906, schema v18)
+
+mod identities {
+    use super::super::schema::{MIGRATIONS, has_column, has_table, migrate_with, version};
+    use super::*;
+    use crate::store::export::{CARRIED_TABLES, EMPTIED_TABLES};
+
+    const NOW: i64 = 1_800_000_000;
+    const ISSUER: &str = "https://idp.example";
+
+    fn count(sandbox: &Sandbox, sql: &str) -> i64 {
+        sandbox
+            .connection()
+            .query_row(sql, [], |row| row.get(0))
+            .unwrap()
+    }
+
+    fn add(store: &Store, name: &str, role: Role, email: Option<&str>) -> Member {
+        store
+            .member_add_with_email_by(name, role, email, NOW, &AccessActor::owner())
+            .expect("the person is added")
+    }
+
+    #[test]
+    fn the_migration_from_v17_adds_the_email_the_identities_and_the_ceiling_and_keeps_rows() {
+        let sandbox = Sandbox::new("identity-migration");
+        fs::create_dir_all(sandbox.home_path()).unwrap();
+        let connection = Connection::open(sandbox.database()).unwrap();
+        migrate_with(&connection, &MIGRATIONS[..17], &Actor::Human).expect("v17 applies");
+        connection
+            .execute(
+                "INSERT INTO members (name, role, created_at) VALUES ('ana', 'admin', 1)",
+                [],
+            )
+            .unwrap();
+        connection
+            .execute(
+                "INSERT INTO browser_sessions (digest, created_at, last_used_at) VALUES ('d', 1, 1)",
+                [],
+            )
+            .unwrap();
+        assert!(!has_column(&connection, "members", "email").unwrap());
+        drop(connection);
+
+        probe(&sandbox.store(), &Actor::Human, "migrates");
+
+        let connection = sandbox.connection();
+        assert_eq!(version(&connection).unwrap(), Some(CURRENT_VERSION));
+        assert!(has_column(&connection, "members", "email").unwrap());
+        assert!(has_column(&connection, "browser_sessions", "ends_at").unwrap());
+        assert!(has_table(&connection, "member_identities").unwrap());
+        assert_eq!(
+            count(&sandbox, "SELECT COUNT(*) FROM members WHERE email IS NULL"),
+            1
+        );
+        assert_eq!(
+            count(
+                &sandbox,
+                "SELECT COUNT(*) FROM browser_sessions WHERE ends_at IS NULL"
+            ),
+            1,
+            "an existing session has no ceiling"
+        );
+    }
+
+    #[test]
+    fn an_email_is_stored_trimmed_lowercased_and_unique_among_live_members() {
+        let sandbox = Sandbox::new("identity-email");
+        let store = sandbox.store();
+        add(&store, "ana", Role::Admin, Some("  Ana@Example.COM "));
+        let stored: String = sandbox
+            .connection()
+            .query_row("SELECT email FROM members WHERE name = 'ana'", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert_eq!(stored, "ana@example.com");
+
+        let taken = store.member_add_with_email_by(
+            "bo",
+            Role::Member,
+            Some("ANA@example.com"),
+            NOW,
+            &AccessActor::owner(),
+        );
+        assert_eq!(taken, Err(MemberError::EmailTaken));
+        assert!(
+            store.member_find("bo").unwrap().is_none(),
+            "nothing was added"
+        );
+        assert!(matches!(
+            store.member_add_with_email_by(
+                "bo",
+                Role::Member,
+                Some("no-at-sign"),
+                NOW,
+                &AccessActor::owner()
+            ),
+            Err(MemberError::EmailInvalid(_))
+        ));
+
+        // Changing to another's email is refused; to a free one is saved.
+        add(&store, "bo", Role::Member, Some("bo@example.com"));
+        assert_eq!(
+            store.member_set_email_by("bo", Some("ana@example.com"), NOW, &AccessActor::owner()),
+            Err(MemberError::EmailTaken)
+        );
+        assert_eq!(
+            store.member_set_email_by("bo", Some("bo2@example.com"), NOW, &AccessActor::owner()),
+            Ok(true)
+        );
+        assert_eq!(
+            store.member_set_email_by("bo", Some("bo2@example.com"), NOW, &AccessActor::owner()),
+            Ok(false),
+            "the same value changes nothing"
+        );
+        assert_eq!(
+            store.member_sign_in("bo").unwrap().email.as_deref(),
+            Some("bo2@example.com")
+        );
+
+        // Removal releases the address.
+        store.member_remove("bo", NOW).unwrap();
+        add(&store, "bo-again", Role::Member, Some("bo2@example.com"));
+    }
+
+    #[test]
+    fn the_access_record_names_the_event_and_the_issuer_host_never_an_address_or_a_subject() {
+        let sandbox = Sandbox::new("identity-record");
+        let store = sandbox.store();
+        add(&store, "ana", Role::Admin, Some("ana@example.com"));
+        store
+            .member_set_email_by("ana", Some("ana2@example.com"), NOW, &AccessActor::owner())
+            .unwrap();
+        store
+            .member_for_identity(
+                "https://idp.example/realms/x",
+                "subject-12345",
+                "ana2@example.com",
+                NOW,
+            )
+            .unwrap()
+            .expect("linked");
+        let rows = store.access_record().unwrap();
+        let events: Vec<&str> = rows.iter().map(|row| row.event.as_str()).collect();
+        assert_eq!(
+            events,
+            [
+                "member-added",
+                "member-email-set",
+                "member-email-set",
+                "identity-linked"
+            ]
+        );
+        let linked = rows.last().unwrap();
+        assert_eq!(linked.detail.as_deref(), Some("idp.example"));
+        assert_eq!(linked.actor, "ana");
+        let everything = format!("{rows:?}");
+        for secret in [
+            "ana@example.com",
+            "ana2@example.com",
+            "subject-12345",
+            "/realms",
+        ] {
+            assert!(!everything.contains(secret), "{secret} reached the record");
+        }
+    }
+
+    #[test]
+    fn a_pair_links_once_matches_alone_afterwards_and_one_member_has_one_per_issuer() {
+        let sandbox = Sandbox::new("identity-link");
+        let store = sandbox.store();
+        add(&store, "ana", Role::Admin, Some("ana@example.com"));
+        add(&store, "bo", Role::Member, None);
+
+        // No match by email, no link.
+        assert!(
+            store
+                .member_for_identity(ISSUER, "s-1", "nobody@example.com", NOW)
+                .unwrap()
+                .is_none()
+        );
+        assert!(
+            store
+                .member_for_identity(ISSUER, "s-1", "bo-new@example.com", NOW)
+                .unwrap()
+                .is_none(),
+            "bo has no email"
+        );
+        // The first sign-in links by the verified email (any case)...
+        let first = store
+            .member_for_identity(ISSUER, "s-1", "ANA@example.com", NOW)
+            .unwrap();
+        assert_eq!(first.map(|member| member.name), Some("ana".to_string()));
+        assert_eq!(count(&sandbox, "SELECT COUNT(*) FROM member_identities"), 1);
+        // ...and later ones by the pair alone, whatever email the provider says now.
+        let again = store
+            .member_for_identity(ISSUER, "s-1", "changed@example.org", NOW)
+            .unwrap();
+        assert_eq!(again.map(|member| member.name), Some("ana".to_string()));
+        // A second subject at the same issuer does not link to the same member.
+        assert!(
+            store
+                .member_for_identity(ISSUER, "s-2", "ana@example.com", NOW)
+                .unwrap()
+                .is_none()
+        );
+        // Another issuer links as a second identity.
+        assert!(
+            store
+                .member_for_identity("https://other.example", "s-9", "ana@example.com", NOW)
+                .unwrap()
+                .is_some()
+        );
+        assert_eq!(count(&sandbox, "SELECT COUNT(*) FROM member_identities"), 2);
+        assert_eq!(
+            store.member_sign_in("ana").unwrap().providers,
+            ["idp.example", "other.example"]
+        );
+
+        // Changing the email does not unlink.
+        store
+            .member_set_email_by("ana", Some("ana-b@example.com"), NOW, &AccessActor::owner())
+            .unwrap();
+        assert!(
+            store
+                .member_for_identity(ISSUER, "s-1", "x@example.com", NOW)
+                .unwrap()
+                .is_some()
+        );
+    }
+
+    #[test]
+    fn removal_deletes_the_identities_and_the_pair_then_matches_nobody() {
+        let sandbox = Sandbox::new("identity-remove");
+        let store = sandbox.store();
+        add(&store, "ana", Role::Admin, Some("ana@example.com"));
+        add(&store, "bo", Role::Member, Some("bo@example.com"));
+        store
+            .member_for_identity(ISSUER, "s-bo", "bo@example.com", NOW)
+            .unwrap()
+            .unwrap();
+        assert_eq!(count(&sandbox, "SELECT COUNT(*) FROM member_identities"), 1);
+        store.member_remove("bo", NOW).unwrap();
+        assert_eq!(count(&sandbox, "SELECT COUNT(*) FROM member_identities"), 0);
+        assert!(
+            store
+                .member_for_identity(ISSUER, "s-bo", "bo@example.com", NOW)
+                .unwrap()
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn the_names_proposed_from_an_email_follow_the_rule() {
+        let free = |_: &str| false;
+        assert_eq!(
+            member_name_from_email("Ana.Smith+news@example.com", &free),
+            "ana-smith-news"
+        );
+        assert_eq!(member_name_from_email("__ana__@example.com", &free), "ana");
+        assert_eq!(
+            member_name_from_email("ñ@example.com", &free),
+            "member",
+            "no usable character"
+        );
+        assert_eq!(member_name_from_email("...@example.com", &free), "member");
+        let long = format!("{}@example.com", "a".repeat(100));
+        assert_eq!(member_name_from_email(&long, &free), "a".repeat(64));
+        // A clash adds a number, and keeps inside 64 characters.
+        let taken = |name: &str| name == "ana" || name == "ana-2";
+        assert_eq!(member_name_from_email("ana@example.com", &taken), "ana-3");
+        let long_taken = |name: &str| name == "a".repeat(64);
+        let proposed = member_name_from_email(&long, &long_taken);
+        assert_eq!(proposed.len(), 64);
+        assert!(proposed.ends_with("-2") && member_name_rule(&proposed).is_none());
+        for any in ["Ana@x.org", "a b@x.org", "9@x.org"] {
+            assert!(
+                member_name_rule(&member_name_from_email(any, &free)).is_none(),
+                "{any}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_name_proposed_at_add_avoids_live_removed_and_reserved_names() {
+        let sandbox = Sandbox::new("identity-propose");
+        let store = sandbox.store();
+        add(&store, "ana", Role::Admin, Some("first@example.com"));
+        add(&store, "ana-2", Role::Member, None);
+        store.member_remove("ana-2", NOW).unwrap();
+        // Empty name: proposed from the email, `ana` and removed `ana-2` are taken.
+        let third = add(&store, "", Role::Member, Some("ana@example.org"));
+        assert_eq!(third.name, "ana-3");
+        let reserved = add(&store, "", Role::Member, Some("owner@example.org"));
+        assert_eq!(reserved.name, "owner-2", "a reserved name takes a number");
+        // No name and no email is refused.
+        assert!(matches!(
+            store.member_add_with_email_by("", Role::Member, None, NOW, &AccessActor::owner()),
+            Err(MemberError::Invalid(_))
+        ));
+    }
+
+    #[test]
+    fn the_archive_carries_the_identities_and_the_session_ceiling_never_travels() {
+        assert!(CARRIED_TABLES.contains(&"member_identities"));
+        assert!(!EMPTIED_TABLES.contains(&"member_identities"));
+        assert!(
+            EMPTIED_TABLES.contains(&"browser_sessions"),
+            "sessions never travel"
+        );
+    }
+
+    #[test]
+    fn a_session_with_a_ceiling_ends_at_it_whatever_its_use() {
+        let sandbox = Sandbox::new("identity-ceiling");
+        let store = sandbox.store();
+        add(&store, "ana", Role::Admin, Some("ana@example.com"));
+        assert!(
+            store
+                .browser_session_open_until("d-ceiling", None, NOW, Some("ana"), Some(NOW + 100))
+                .unwrap()
+        );
+        assert!(
+            store
+                .browser_session_open_for("d-open", None, NOW, Some("ana"))
+                .unwrap()
+        );
+
+        let live = store
+            .browser_session_lookup("d-ceiling", NOW + 99, false)
+            .unwrap();
+        assert_eq!(live.check, SessionCheck::Valid);
+        assert_eq!(live.ends_at, Some(NOW + 100));
+        for later in [NOW + 100, NOW + 101] {
+            assert_eq!(
+                store
+                    .browser_session_lookup("d-ceiling", later, true)
+                    .unwrap()
+                    .check,
+                SessionCheck::Missing,
+                "at {later}"
+            );
+        }
+        assert_eq!(
+            store.browser_session_times("d-ceiling", NOW + 100).unwrap(),
+            None
+        );
+        assert_eq!(
+            store
+                .browser_session_lookup("d-open", NOW + 101, false)
+                .unwrap()
+                .check,
+            SessionCheck::Valid,
+            "a session with no ceiling is unchanged"
+        );
+        // The sweep drops the ended one and keeps the other.
+        store.browser_sessions_sweep(NOW + 200).unwrap();
+        assert_eq!(count(&sandbox, "SELECT COUNT(*) FROM browser_sessions"), 1);
     }
 }

@@ -56,6 +56,11 @@ pub(super) const LOGIN_ROUTE: &str = "/login";
 /// `/login`, because the one-time code is the credential.
 pub(super) const OWNER_LINK_ROUTE: &str = "/login/owner";
 
+/// The single sign-on start and callback (TAN-906, ADR 0058): public, because
+/// the provider's answer is the credential. Each answers `404` unless its
+/// provider is configured.
+pub(super) use super::sso::{SSO_CALLBACK_ROUTE, SSO_START_ROUTE};
+
 /// The sign-out form post: behind the guard like any write.
 pub(super) const LOGOUT_ROUTE: &str = "/logout";
 
@@ -103,6 +108,9 @@ pub struct Access {
     /// The hosting provider's operator keys (CUT-40): the current one and the
     /// next, held as digests only. Empty leaves `/operator/v1` answering `404`.
     operator_keys: Vec<TokenDigest>,
+    /// Single sign-on (ADR 0058), when a provider is configured: the login page
+    /// shows its tiles and nothing else, and `POST /login` answers `404`.
+    sso: Option<std::sync::Arc<super::sso::SsoState>>,
 }
 
 /// How the bind lets a request in.
@@ -126,6 +134,7 @@ impl Access {
             mode: Mode::Loopback,
             public_origin: None,
             operator_keys: Vec::new(),
+            sso: None,
         }
     }
 
@@ -137,6 +146,7 @@ impl Access {
             mode: Mode::Open,
             public_origin: None,
             operator_keys: Vec::new(),
+            sso: None,
         }
     }
 
@@ -149,6 +159,7 @@ impl Access {
             mode: Mode::Token(TokenDigest(digest)),
             public_origin: None,
             operator_keys: Vec::new(),
+            sso: None,
         }
     }
 
@@ -161,6 +172,18 @@ impl Access {
             .map(|key| TokenDigest(Sha256::digest(key.as_bytes()).into()))
             .collect();
         self
+    }
+
+    /// Serve single sign-on through the configured providers (ADR 0058). Only a
+    /// token-mode run takes it: the caller has checked that.
+    pub fn with_sso(mut self, settings: super::sso::SsoSettings) -> Self {
+        self.sso = Some(std::sync::Arc::new(super::sso::SsoState::new(settings)));
+        self
+    }
+
+    /// The sign-in state, when a provider is configured.
+    pub(super) fn sso(&self) -> Option<std::sync::Arc<super::sso::SsoState>> {
+        self.sso.clone()
     }
 
     /// Whether an operator key is configured: without one the whole
@@ -365,6 +388,14 @@ pub(super) fn session_cookie(value: &str, max_age: i64) -> HeaderValue {
     .expect("a hex value is a header value")
 }
 
+/// How long a refreshed session cookie lives: the idle window, or what is left
+/// of the session's ceiling when that is sooner.
+fn cookie_lifetime(ends_at: Option<i64>, now: i64) -> i64 {
+    ends_at.map_or(SESSION_IDLE_SECONDS, |end| {
+        SESSION_IDLE_SECONDS.min((end - now).max(1))
+    })
+}
+
 /// A browser session the guard found for this request, left in the request's
 /// extensions for the handlers that read it (login, logout, the change stream).
 #[derive(Debug, Clone)]
@@ -425,6 +456,8 @@ pub(super) const ROUTE_NEEDS: &[(&str, Need)] = &[
     (HEALTH_ROUTE, Need::Public),
     (LOGIN_ROUTE, Need::Public),
     (OWNER_LINK_ROUTE, Need::Public),
+    (SSO_START_ROUTE, Need::Public),
+    (SSO_CALLBACK_ROUTE, Need::Public),
     (LOGOUT_ROUTE, Need::Public),
     (MCP_ROUTE, Need::Permit(Permission::Board)),
     (STATIC_ROUTE, Need::Public),
@@ -444,6 +477,10 @@ pub(super) const ROUTE_NEEDS: &[(&str, Need)] = &[
     ("/people/{name}/key", Need::Permit(Permission::ManagePeople)),
     (
         "/people/{name}/role",
+        Need::Permit(Permission::ManagePeople),
+    ),
+    (
+        "/people/{name}/email",
         Need::Permit(Permission::ManagePeople),
     ),
     (
@@ -591,6 +628,7 @@ async fn lookup(access: &Access, store: &Store, cookie: &str, touch: bool) -> Se
     let missing = SessionLookup {
         check: SessionCheck::Missing,
         member: None,
+        ends_at: None,
     };
     let Some(id) = decode_session_id(cookie) else {
         return missing;
@@ -672,6 +710,32 @@ pub fn normalize_public_origin(value: &str) -> Result<String, &'static str> {
         return Err("must not contain a backslash or a percent escape.");
     }
     let lowered = value.to_ascii_lowercase();
+    // A test run of single sign-on (ADR 0058) is served at `localhost` over
+    // plain http, where a browser still keeps a `Secure` cookie: that one pair
+    // of names is the only `http` origin taken.
+    if let Some(rest) = lowered.strip_prefix("http://") {
+        let (host, port) = match rest.split_once(':') {
+            Some((host, port)) => (host, Some(port)),
+            None => (rest, None),
+        };
+        if host == "localhost" || host == "127.0.0.1" {
+            return match port {
+                None => Ok(format!("http://{host}")),
+                Some(digits)
+                    if !digits.is_empty()
+                        && !digits.starts_with('0')
+                        && digits.bytes().all(|byte| byte.is_ascii_digit()) =>
+                {
+                    match digits.parse::<u16>() {
+                        Ok(80) => Ok(format!("http://{host}")),
+                        Ok(number) => Ok(format!("http://{host}:{number}")),
+                        Err(_) => Err("has a port that is not 1 to 65535 without leading zeros."),
+                    }
+                }
+                Some(_) => Err("has a port that is not 1 to 65535 without leading zeros."),
+            };
+        }
+    }
     let Some(rest) = lowered.strip_prefix("https://") else {
         return Err(if lowered.starts_with("http://") {
             "must be https: a token over cleartext http is not a supported shape."
@@ -844,7 +908,7 @@ async fn access_guard_inner(mut request: Request, next: Next) -> Response {
     // Who is this request, in token mode: the owner's bearer, a personal token,
     // a live session cookie, or a route that is exempt by name.
     let mut cookie_authenticated = false;
-    let mut refreshed: Option<String> = None;
+    let mut refreshed: Option<(String, i64)> = None;
     let mut principal = Principal::Owner;
     if access.is_token() && route != HEALTH_ROUTE {
         let bearer = access.authorized(request.headers());
@@ -884,8 +948,9 @@ async fn access_guard_inner(mut request: Request, next: Next) -> Response {
                 TokenCheck::Refused => {}
             }
         }
+        let sso_route = route == SSO_START_ROUTE || route == SSO_CALLBACK_ROUTE;
         let login_route =
-            route == LOGIN_ROUTE || route == OWNER_LINK_ROUTE || route == LOGOUT_ROUTE;
+            route == LOGIN_ROUTE || route == OWNER_LINK_ROUTE || route == LOGOUT_ROUTE || sso_route;
         let static_asset = route == STATIC_ROUTE && method == Method::GET;
         let cookie = if route == MCP_ROUTE || static_asset {
             None
@@ -906,7 +971,7 @@ async fn access_guard_inner(mut request: Request, next: Next) -> Response {
                     principal = Principal::MemberSession(member);
                 }
                 if found.check == SessionCheck::Refreshed {
-                    refreshed = Some(cookie);
+                    refreshed = Some((cookie, cookie_lifetime(found.ends_at, unix_now())));
                 }
             }
         }
@@ -914,7 +979,7 @@ async fn access_guard_inner(mut request: Request, next: Next) -> Response {
         if let Some(session) = session {
             request.extensions_mut().insert(session);
         }
-        let exempt = route == LOGIN_ROUTE || route == OWNER_LINK_ROUTE || static_asset;
+        let exempt = route == LOGIN_ROUTE || route == OWNER_LINK_ROUTE || sso_route || static_asset;
         if !bearer && !cookie_authenticated && !exempt {
             return signed_out(&route, &method, &request);
         }
@@ -985,7 +1050,7 @@ async fn finish(
     request: Request,
     next: Next,
     cookie_authenticated: bool,
-    refreshed: Option<String>,
+    refreshed: Option<(String, i64)>,
 ) -> Response {
     let require_origin = cookie_authenticated
         || (access.is_token() && (route == LOGIN_ROUTE || route == OWNER_LINK_ROUTE));
@@ -1012,11 +1077,10 @@ async fn finish(
             .entry(header::CACHE_CONTROL)
             .or_insert(HeaderValue::from_static("no-store"));
     }
-    if let Some(cookie) = refreshed {
-        response.headers_mut().append(
-            header::SET_COOKIE,
-            session_cookie(&cookie, SESSION_IDLE_SECONDS),
-        );
+    if let Some((cookie, max_age)) = refreshed {
+        response
+            .headers_mut()
+            .append(header::SET_COOKIE, session_cookie(&cookie, max_age));
     }
     response
 }
