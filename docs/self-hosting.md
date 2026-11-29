@@ -91,7 +91,7 @@ On the same screen an admin reissues a key with the **Reissue sign-in key** link
 
 Each person does this for their own agent, signed in as themselves:
 
-1. Open the menu, choose **Personal tokens**, name the token (for example "Claude Code on my laptop") and create it.
+1. Open the menu, choose **Account**, then **New token**, name the token (for example "Claude Code on my laptop") and create it.
 2. Copy the `tdm_` token from the page that shows it. It is shown once.
 3. Put it in the agent's MCP settings. For Claude Code (`~/.claude.json`, or a project's `.mcp.json`):
 

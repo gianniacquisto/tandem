@@ -123,6 +123,7 @@ async function startServer(options = {}) {
 
   return {
     baseURL,
+    token: env.TANDEM_TOKEN,
     home,
     ticket,
     cli,

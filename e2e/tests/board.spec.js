@@ -690,4 +690,62 @@ test.describe('Tandem serve browser suite', () => {
       await srv.stop();
     }
   });
+
+  test('18. a member signs in with a key, makes a token from the Account create row, sees it listed, revokes it through the confirm, and sees the empty state', async ({ page, browserName }, testInfo) => {
+    test.skip(browserName === 'webkit', 'WebKit on Linux does not keep a Secure cookie over http://localhost');
+    const srv = await startServer({ token: true });
+    try {
+      // The owner signs in with the server token and adds a member.
+      await page.goto(`${srv.baseURL}/login`);
+      await page.getByLabel('Access token').fill(srv.token);
+      await page.getByRole('button', { name: 'Sign in' }).click();
+      await page.goto(`${srv.baseURL}/people`);
+      await page.getByLabel('Name', { exact: true }).fill('root');
+      await page.getByLabel('Role', { exact: true }).selectOption('admin');
+      await page.getByRole('button', { name: 'Add person' }).click();
+      await page.goto(`${srv.baseURL}/people`);
+      await page.getByLabel('Name', { exact: true }).fill('ada');
+      await page.getByRole('button', { name: 'Add person' }).click();
+      const key = await page.locator('#people-key').inputValue();
+      await page.getByRole('button', { name: 'Sign out' }).click();
+
+      // The member signs in with the key and opens Account from the menu.
+      await page.goto(`${srv.baseURL}/login`);
+      await page.getByLabel('Access token').fill(key);
+      await page.getByRole('button', { name: 'Sign in' }).click();
+      await expect(page).toHaveURL(/\/board/);
+      await page.locator('summary[aria-label="Appearance and style"]').click();
+      await page.getByRole('link', { name: 'Account', exact: true }).click();
+      await expect(page).toHaveURL(/\/account$/);
+      await expect(page.getByRole('heading', { name: 'ada', level: 1 })).toBeVisible();
+      await expect(page.getByText('Sign-in key', { exact: true })).toBeVisible();
+      await expect(page.getByText('No tokens yet.')).toBeVisible();
+
+      // New token opens the create row; Create shows the token once.
+      await page.getByRole('link', { name: 'New token' }).click();
+      await expect(page).toHaveURL(/\/account\?new/);
+      await page.getByLabel('Token name').fill('Claude Code on my laptop');
+      await page.getByRole('button', { name: 'Create' }).click();
+      await expect(page.getByText('Copy it now. You will not see it again.')).toBeVisible();
+      await page.getByRole('link', { name: 'Back to your account' }).click();
+      await expect(page).toHaveURL(/\/account$/);
+      await expect(page.locator('.account__token-name')).toHaveText('Claude Code on my laptop');
+      await expect(page.getByText('No tokens yet.')).toHaveCount(0);
+
+      // Revoke goes through the confirm and lands back on Account, empty again.
+      await page.getByRole('link', { name: /^Revoke/ }).click();
+      await expect(page.getByText('Tools using it stop working at once')).toBeVisible();
+      await page.getByRole('button', { name: 'Revoke token' }).click();
+      await expect(page).toHaveURL(/\/account\?notice=revoked/);
+      await expect(page.getByRole('status').filter({ hasText: 'Token revoked.' })).toBeVisible();
+      await expect(page.getByText('No tokens yet.')).toBeVisible();
+
+      await testInfo.attach('end-state', {
+        body: await page.screenshot({ fullPage: true }),
+        contentType: 'image/png',
+      });
+    } finally {
+      await srv.stop();
+    }
+  });
 });

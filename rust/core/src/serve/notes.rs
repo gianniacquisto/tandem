@@ -1248,7 +1248,7 @@ fn notes_page_response(context: &Context, headers: &HeaderMap, body: String) -> 
         stream: true,
         sign_out: context.access.is_token(),
         export: context.may_export(),
-        tokens: context.shows_tokens(),
+        account: context.shows_account(),
         people: context.shows_people(),
         ui_cookie: context.ui_cookie(),
         switcher: None,

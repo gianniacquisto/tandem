@@ -433,6 +433,7 @@ pub(super) const ROUTE_NEEDS: &[(&str, Need)] = &[
     ("/tickets/{id}/status", Need::Permit(Permission::Board)),
     ("/tickets/{id}/comments", Need::Permit(Permission::Board)),
     ("/tickets/{id}/field", Need::Permit(Permission::Board)),
+    ("/account", Need::Permit(Permission::Board)),
     ("/tokens", Need::Permit(Permission::ManageOwnTokens)),
     (
         "/tokens/{id}/revoke",

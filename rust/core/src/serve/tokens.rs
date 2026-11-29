@@ -1,5 +1,7 @@
-//! The personal tokens screen (CUT-41, ADR 0052): every member makes, lists and
-//! revokes the personal tokens their AI coding agents use.
+//! The personal tokens routes (CUT-41, ADR 0052): every member makes and revokes
+//! the personal tokens their AI coding agents use. The list and the create row
+//! are drawn by the Account page ([`super::account`], TAN-952); `GET /tokens`
+//! only redirects there, and a create or revoke lands back on it.
 //!
 //! The pages are a face over the store functions part 1 built and hold no SQL.
 //! They answer the browser session's principal only: the guard already refuses
@@ -18,19 +20,16 @@
 use std::collections::{HashSet, VecDeque};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use super::guard::{self, Principal, refuse};
+use super::account::{self, Draft};
+use super::guard::{self, Principal, Session, refuse};
 use super::*;
 use crate::store::{
-    AccessActor, LabelRule, MAX_LIVE_TOKENS, Member, TokenError, TokenInfo, token_label_rule,
-    unix_now,
+    AccessActor, LabelRule, Member, TokenError, TokenInfo, token_label_rule, unix_now,
 };
 
 const COULD_NOT_SAVE: &str = "Could not save. Nothing changed. Try again.";
 const OWNER_HAS_NONE: &str = "Personal tokens belong to members. Sign in as a member to make one.";
-const NOTICE_REVOKED: &str = "Token revoked.";
 const NOTICE_ALREADY_REVOKED: &str = "Already revoked.";
-const NOTICE_DUPLICATE: &str =
-    "That token was already made. If you did not copy it, revoke it and make a new one.";
 
 /// How many used keys the server remembers: the oldest are forgotten first. A
 /// key is random and a form is submitted once, so the window is wide.
@@ -134,7 +133,7 @@ pub(super) fn see_other(location: &str) -> Response {
     let mut response = StatusCode::SEE_OTHER.into_response();
     response.headers_mut().insert(
         header::LOCATION,
-        HeaderValue::from_str(location).unwrap_or_else(|_| HeaderValue::from_static("/tokens")),
+        HeaderValue::from_str(location).unwrap_or_else(|_| HeaderValue::from_static("/account")),
     );
     response
         .headers_mut()
@@ -146,40 +145,6 @@ pub(super) fn see_other(location: &str) -> Response {
 pub(super) fn date(seconds: i64) -> String {
     let (year, month, day) = sheet::civil_from_days(seconds.div_euclid(86_400));
     format!("{year:04}-{month:02}-{day:02}")
-}
-
-struct TokenRow {
-    id: i64,
-    label: String,
-    created: String,
-    last_used: String,
-}
-
-impl From<&TokenInfo> for TokenRow {
-    fn from(token: &TokenInfo) -> Self {
-        Self {
-            id: token.id,
-            label: token.label.clone(),
-            created: date(token.created_at),
-            last_used: token
-                .last_used_at
-                .map_or_else(|| "Never used".to_string(), date),
-        }
-    }
-}
-
-#[derive(Template)]
-#[template(path = "tokens.html")]
-struct TokensView {
-    owner: bool,
-    notice: Option<&'static str>,
-    tokens: Vec<TokenRow>,
-    at_limit: bool,
-    limit: usize,
-    key: String,
-    name: String,
-    field_error: Option<&'static str>,
-    form_error: Option<&'static str>,
 }
 
 #[derive(Template)]
@@ -222,7 +187,7 @@ pub(super) fn shell(
         stream: false,
         sign_out: context.access.is_token(),
         export: context.may_export(),
-        tokens: context.shows_tokens(),
+        account: context.shows_account(),
         people: context.shows_people(),
         ui_cookie: context.ui_cookie(),
         switcher: None,
@@ -251,7 +216,7 @@ fn not_found(context: &Context) -> Response {
 
 /// The member's live tokens, oldest first. Revoked ones are not listed: there
 /// is nothing left to do with them.
-async fn live_tokens(context: &Context, member: &Member) -> Option<Vec<TokenInfo>> {
+pub(super) async fn live_tokens(context: &Context, member: &Member) -> Option<Vec<TokenInfo>> {
     let store = context.store.clone();
     let name = member.name.clone();
     match tokio::task::spawn_blocking(move || store.member_tokens(&name)).await {
@@ -264,72 +229,20 @@ async fn live_tokens(context: &Context, member: &Member) -> Option<Vec<TokenInfo
     }
 }
 
-/// What the list and form page is drawn with besides the tokens.
-struct Draft {
-    notice: Option<&'static str>,
-    key: String,
-    name: String,
-    field_error: Option<&'static str>,
-    form_error: Option<&'static str>,
-}
-
-impl Draft {
-    fn clean(notice: Option<&'static str>) -> Self {
-        Self {
-            notice,
-            key: fresh_key(),
-            name: String::new(),
-            field_error: None,
-            form_error: None,
-        }
-    }
-}
-
-async fn list_page(context: &Context, who: &Who, draft: Draft, status: StatusCode) -> Response {
-    let (owner, tokens) = match who {
-        Who::Owner => (true, Vec::new()),
-        Who::Member(member) => match live_tokens(context, member).await {
-            Some(tokens) => (
-                false,
-                tokens
-                    .iter()
-                    .filter(|token| token.revoked_at.is_none())
-                    .map(TokenRow::from)
-                    .collect(),
-            ),
-            None => return plain_failure(),
-        },
-    };
-    let view = TokensView {
-        owner,
-        notice: draft.notice,
-        at_limit: tokens.len() >= MAX_LIVE_TOKENS,
-        tokens,
-        limit: MAX_LIVE_TOKENS,
-        key: draft.key,
-        name: draft.name,
-        field_error: draft.field_error,
-        form_error: draft.form_error,
-    };
-    shell(context, view.render(), status)
-}
-
-pub(super) async fn list(
-    context: Context,
-    Query(params): Query<HashMap<String, String>>,
+/// Redraw the Account page with a create that failed: its row open, its value
+/// kept, its error under the field.
+async fn redraw(
+    context: &Context,
+    session: Option<&Session>,
+    draft: Draft,
+    status: StatusCode,
 ) -> Response {
-    let who = match gate(&context) {
-        Ok(who) => who,
-        Err(response) => return response,
-    };
-    // A fixed vocabulary: the query never reaches the page as text.
-    let notice = match field(&params, "notice") {
-        "revoked" => Some(NOTICE_REVOKED),
-        "already-revoked" => Some(NOTICE_ALREADY_REVOKED),
-        "duplicate" => Some(NOTICE_DUPLICATE),
-        _ => None,
-    };
-    list_page(&context, &who, Draft::clean(notice), StatusCode::OK).await
+    account::draw(context, session, draft, status).await
+}
+
+/// `GET /tokens` is the old address of the list: it moved to the Account page.
+pub(super) async fn list(_context: Context) -> Response {
+    see_other("/account")
 }
 
 /// The one sentence a label rule is answered with, tied to the name field.
@@ -344,6 +257,7 @@ fn label_sentence(rule: LabelRule) -> &'static str {
 pub(super) async fn create(
     context: Context,
     Extension(keys): Extension<TokenKeys>,
+    session: Option<Extension<Session>>,
     form: Result<Form<HashMap<String, String>>, FormRejection>,
 ) -> Response {
     let who = match gate(&context) {
@@ -357,8 +271,10 @@ pub(super) async fn create(
             "the owner has no personal tokens",
         );
     };
+    let session = session.map(|Extension(session)| session);
     let failed = |form_error, name: String, key: String| Draft {
         notice: None,
+        open: true,
         key,
         name,
         field_error: None,
@@ -366,9 +282,9 @@ pub(super) async fn create(
     };
     let Some(params) = form_params(form) else {
         tracing::warn!("a token create was refused: the form could not be read");
-        return list_page(
+        return redraw(
             &context,
-            &who,
+            session.as_ref(),
             failed(COULD_NOT_SAVE, String::new(), fresh_key()),
             StatusCode::BAD_REQUEST,
         )
@@ -379,9 +295,9 @@ pub(super) async fn create(
     let key = field(&params, "key").to_string();
     if !well_formed_key(&key) {
         tracing::warn!("a token create was refused: the form carried no usable key");
-        return list_page(
+        return redraw(
             &context,
-            &who,
+            session.as_ref(),
             failed(COULD_NOT_SAVE, typed, fresh_key()),
             StatusCode::BAD_REQUEST,
         )
@@ -389,11 +305,12 @@ pub(super) async fn create(
     }
     if let Some(rule) = token_label_rule(&name) {
         tracing::warn!("a token create was refused: the name breaks a rule");
-        return list_page(
+        return redraw(
             &context,
-            &who,
+            session.as_ref(),
             Draft {
                 notice: None,
+                open: true,
                 key,
                 name: typed,
                 field_error: Some(label_sentence(rule)),
@@ -406,7 +323,7 @@ pub(super) async fn create(
     // The first submit takes the key; a second one with it makes nothing.
     if !keys.claim(&member.name, &key) {
         tracing::info!("a token create was a repeat of one already made");
-        return see_other("/tokens?notice=duplicate");
+        return see_other("/account?notice=duplicate");
     }
 
     let store = context.store.clone();
@@ -430,11 +347,12 @@ pub(super) async fn create(
         Ok(Err(TokenError::Limit)) => {
             keys.release(&member.name, &key);
             tracing::warn!("a token create was refused: the member is at the limit");
-            return list_page(
+            return redraw(
                 &context,
-                &who,
+                session.as_ref(),
                 Draft {
                     notice: None,
+                    open: true,
                     key,
                     name: typed,
                     field_error: None,
@@ -446,11 +364,12 @@ pub(super) async fn create(
         }
         Ok(Err(TokenError::Label(rule))) => {
             keys.release(&member.name, &key);
-            return list_page(
+            return redraw(
                 &context,
-                &who,
+                session.as_ref(),
                 Draft {
                     notice: None,
+                    open: true,
                     key,
                     name: typed,
                     field_error: Some(label_sentence(rule)),
@@ -463,9 +382,9 @@ pub(super) async fn create(
         Ok(Err(TokenError::Store(error))) => {
             keys.release(&member.name, &key);
             tracing::error!(error = ?error, "a personal token could not be made");
-            return list_page(
+            return redraw(
                 &context,
-                &who,
+                session.as_ref(),
                 failed(COULD_NOT_SAVE, typed, key),
                 StatusCode::INTERNAL_SERVER_ERROR,
             )
@@ -473,9 +392,9 @@ pub(super) async fn create(
         }
         Err(_) => {
             keys.release(&member.name, &key);
-            return list_page(
+            return redraw(
                 &context,
-                &who,
+                session.as_ref(),
                 failed(COULD_NOT_SAVE, typed, key),
                 StatusCode::INTERNAL_SERVER_ERROR,
             )
@@ -565,7 +484,7 @@ pub(super) async fn revoke(context: Context, Path(id): Path<String>) -> Response
         Ok(Some(token)) => token,
     };
     if token.revoked_at.is_some() {
-        return see_other("/tokens?notice=already-revoked");
+        return see_other("/account?notice=already-revoked");
     }
     let store = context.store.clone();
     let by: AccessActor = context.access_actor();
@@ -577,10 +496,10 @@ pub(super) async fn revoke(context: Context, Path(id): Path<String>) -> Response
     match revoked {
         Ok(Ok(true)) => {
             tracing::info!(member = %member.name, "a personal token was revoked");
-            see_other("/tokens?notice=revoked")
+            see_other("/account?notice=revoked")
         }
         // Revoked between the read and the write: the end state.
-        Ok(Ok(false)) => see_other("/tokens?notice=already-revoked"),
+        Ok(Ok(false)) => see_other("/account?notice=already-revoked"),
         Ok(Err(error)) => {
             tracing::error!(error = ?error, "a personal token could not be revoked");
             message(&context, COULD_NOT_SAVE, StatusCode::INTERNAL_SERVER_ERROR)

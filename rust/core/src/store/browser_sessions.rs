@@ -239,6 +239,29 @@ impl Store {
         })
     }
 
+    /// When the session behind `digest` was minted and last used, as whole
+    /// seconds: `None` for no such row, a store with no table, or an expired
+    /// session. A read: it never migrates and never touches the row. The Account
+    /// page shows these two times to the person who holds the session.
+    pub fn browser_session_times(&self, digest: &str, now: i64) -> Result<Option<(i64, i64)>> {
+        let found = self
+            .read(|connection| {
+                if !has_table(connection, "browser_sessions")? {
+                    return Ok(None);
+                }
+                connection
+                    .query_row(
+                        "SELECT created_at, last_used_at FROM browser_sessions WHERE digest = ?1",
+                        [digest],
+                        |row| Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?)),
+                    )
+                    .optional()
+                    .map_err(|error| translate(error, connection))
+            })?
+            .flatten();
+        Ok(found.filter(|(_, last_used)| now - last_used <= SESSION_IDLE_SECONDS))
+    }
+
     /// End a session: delete its row.
     pub fn browser_session_close(&self, digest: &str) -> Result<()> {
         self.session_write(|connection| {
