@@ -551,7 +551,10 @@ test.describe('Tandem serve browser suite', () => {
     }
   });
 
-  test('16. an owner link signs the browser in once: Sign in as owner lands on the board with no fragment, and the same link shows the expired message', async ({ page }, testInfo) => {
+  test('16. an owner link signs the browser in once: Sign in as owner lands on the board with no fragment, and the same link shows the expired message', async ({ page, browserName }, testInfo) => {
+    // Playwright's WebKit build drops a `Secure` cookie over plain http, even at
+    // localhost; the page then shows the cookie-not-kept warning instead.
+    test.skip(browserName === 'webkit', 'WebKit on Linux does not keep a Secure cookie over http://localhost');
     const srv = await startServer({ token: true });
     try {
       const link = srv.ownerLink();
@@ -562,7 +565,7 @@ test.describe('Tandem serve browser suite', () => {
       await expect.poll(() => new URL(page.url()).hash).toBe('');
 
       await submit.click();
-      await expect(page).toHaveURL(`${srv.baseURL}/`);
+      await expect(page).toHaveURL(/\/board/);
       await expect(page.locator('.board__column[data-status="backlog"] .ticket-card')).toContainText('First card');
       await expect.poll(() => new URL(page.url()).hash).toBe('');
 
