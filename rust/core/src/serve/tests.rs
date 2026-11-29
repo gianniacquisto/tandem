@@ -11759,7 +11759,7 @@ async fn a_retype_after_a_conflict_posts_with_theirs_as_was() {
 }
 
 #[tokio::test]
-async fn the_sheet_comment_box_sends_on_enter_and_keeps_shift_enter() {
+async fn the_sheet_comment_box_posts_on_the_chord_and_leaves_enter_to_the_editor() {
     let _serial = ONE_AT_A_TIME.lock().await;
     let sandbox = Sandbox::new("sheet-comment-enter");
     let store = sandbox.store();
@@ -11768,22 +11768,22 @@ async fn the_sheet_comment_box_sends_on_enter_and_keeps_shift_enter() {
     let (_, _, script) = get(&app, "/static/tandem.js").await;
     let script = script.replace("\r\n", "\n");
     for key in [
-        "closest(event.target, '.sheet__addition-field')",
-        "event.shiftKey || event.altKey",
+        "closest(event.target, '[data-comment-live]')",
+        "event.metaKey || event.ctrlKey",
         "event.isComposing || event.keyCode === 229",
-        "field.value.trim() === ''",
+        "store.value.trim() === ''",
         "htmxPost(form, '#board-root')",
     ] {
         assert!(script.contains(key), "tandem.js carries {key}");
     }
     assert!(
-        !script.contains("event.shiftKey && event.key === 'Enter'"),
-        "the Cmd/Ctrl+Shift+Enter post is gone"
+        !script.contains("closest(event.target, '.sheet__addition-field')"),
+        "the Enter-to-post handler is gone"
     );
 }
 
 #[tokio::test]
-async fn the_sheet_footer_hint_names_enter_to_post() {
+async fn the_sheet_comment_box_is_the_live_editor_and_the_footer_names_the_chord() {
     let _serial = ONE_AT_A_TIME.lock().await;
     let sandbox = Sandbox::new("sheet-hint-enter");
     let store = sandbox.store();
@@ -11791,9 +11791,11 @@ async fn the_sheet_footer_hint_names_enter_to_post() {
     let id = by_title(&board, "Café alpha").id.to_string();
     let app = router(context(store));
     let (_, _, page) = send(&app, sheet_get(&format!("/tickets/{id}"))).await;
-    assert!(page.contains("Enter posts a comment"), "{page}");
-    assert!(page.contains("Shift+Enter adds a line"), "{page}");
-    assert!(!page.contains("Cmd/Ctrl+Shift+Enter"), "{page}");
+    assert!(page.contains("Cmd/Ctrl+Enter posts a comment"), "{page}");
+    assert!(!page.contains("Shift+Enter adds a line"), "{page}");
+    assert!(page.contains("data-live-store=\"sheet-comment-store\""), "{page}");
+    assert!(page.contains("name=\"body\""), "{page}");
+    assert!(page.contains("data-placeholder=\"Write a comment"), "{page}");
 }
 
 // MARK: - The project switcher and the remembered project (TAN-530)

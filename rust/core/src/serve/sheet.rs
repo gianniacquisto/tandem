@@ -58,6 +58,8 @@ struct SheetView {
     /// live surface draws (the notes page computes it the same way).
     broken_links: String,
     comment_refusal: Option<String>,
+    /// The text of a comment that failed to post, drawn back into the box.
+    comment_draft: String,
     notice: Option<String>,
     comments: Vec<SheetComment>,
     blocked_by: Vec<EdgeView>,
@@ -161,6 +163,7 @@ fn render_sheet(
     filters: &Filters,
     notice: Option<String>,
     comment_refusal: Option<String>,
+    comment_draft: String,
 ) -> Result<SheetView, String> {
     let board = context.board();
     let (ticket, _) = board.ticket_snapshot(id).map_err(|error| error.message())?;
@@ -233,6 +236,7 @@ fn render_sheet(
         description_html,
         broken_links,
         comment_refusal,
+        comment_draft,
         notice,
         comments,
         blocked_by: ticket.blocked_by.iter().map(edge_view).collect(),
@@ -251,12 +255,13 @@ fn sheet_response(
     filters: &Filters,
     notice: Option<String>,
     comment_refusal: Option<String>,
+    comment_draft: String,
     headers: &HeaderMap,
 ) -> Response {
     if let Some(refusal) = notice.as_ref().or(comment_refusal.as_ref()) {
         tracing::warn!(error = ?refusal, "sheet refused");
     }
-    let view = match render_sheet(context, id, filters, notice, comment_refusal) {
+    let view = match render_sheet(context, id, filters, notice, comment_refusal, comment_draft) {
         Ok(view) => view,
         Err(error) => return bad_request(&error),
     };
@@ -307,7 +312,7 @@ pub(super) async fn ticket_page(
     {
         filters.project = ticket.project;
     }
-    sheet_response(&context, &id, &filters, None, None, &headers)
+    sheet_response(&context, &id, &filters, None, None, String::new(), &headers)
 }
 
 // MARK: - The field autosave
@@ -597,6 +602,7 @@ pub(super) async fn add_comment(
             &filters,
             None,
             Some(crate::domain::DomainError::EmptyCommentBody.message()),
+            body.to_string(),
             &headers,
         );
     }
@@ -608,7 +614,7 @@ pub(super) async fn add_comment(
                 revision = context.revision(),
                 "comment added"
             );
-            sheet_response(&context, &id, &filters, None, None, &headers)
+            sheet_response(&context, &id, &filters, None, None, String::new(), &headers)
         }
         Err(error) => sheet_response(
             &context,
@@ -616,6 +622,7 @@ pub(super) async fn add_comment(
             &filters,
             Some(error.message()),
             None,
+            body.to_string(),
             &headers,
         ),
     }

@@ -898,19 +898,22 @@
     });
   });
 
-  // Posting a comment is the one explicit write left on the sheet: Enter in the
-  // comment box posts, Shift+Enter keeps the newline. The post goes through the
-  // form, so the htmx:confirm hold above waits for the saves in flight first.
+  // Posting a comment is the one explicit write left on the sheet. The comment
+  // box is the live editor, so Enter is the editor's own; Cmd/Ctrl+Enter posts.
+  // The post goes through the form, so the htmx:confirm hold above waits for the
+  // saves in flight first.
   var commentRefocus = false;
 
   document.addEventListener('keydown', function (event) {
-    if (event.key !== 'Enter' || event.shiftKey || event.altKey) return;
-    if (event.isComposing || event.keyCode === 229) return;
-    var field = closest(event.target, '.sheet__addition-field');
-    if (!field) return;
+    if (event.key !== 'Enter' || !(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey) return;
+    if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
+    var root = closest(event.target, '[data-comment-live]');
+    if (!root) return;
+    var store = document.getElementById(root.getAttribute('data-live-store'));
+    if (!store) return;
     event.preventDefault();
-    if (field.value.trim() === '') return;
-    var form = closest(field, 'form');
+    if (store.value.trim() === '') return;
+    var form = closest(root, 'form');
     commentRefocus = true;
     if (form) htmxPost(form, '#board-root');
   });
@@ -918,8 +921,11 @@
   document.addEventListener('htmx:afterSwap', function () {
     if (!commentRefocus) return;
     commentRefocus = false;
-    var field = document.querySelector('.sheet__addition-field');
-    if (field) field.focus();
+    // The swap's own mount runs on the same event; focus after it.
+    setTimeout(function () {
+      var field = document.querySelector('[data-comment-live]');
+      if (field) field.focus();
+    }, 0);
   });
 
   // The Labels page (TAN-947): a label's name commits on Enter or blur, never

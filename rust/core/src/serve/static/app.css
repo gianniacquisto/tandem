@@ -2057,7 +2057,9 @@ html[data-theme="dark"] .usage__meter::-webkit-meter-optimum-value {
   color: var(--ink);
   font: inherit;
   font-size: var(--text-body);
-  resize: vertical;
+  min-height: calc(3 * 1.55em + 14px);
+  line-height: 1.55;
+  cursor: text;
 }
 
 .sheet__refusal {
