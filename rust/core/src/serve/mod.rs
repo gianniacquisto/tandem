@@ -821,6 +821,9 @@ struct PageView {
     ui_cookie: String,
     /// The project switcher and face tabs: the board and notes faces only.
     switcher: Option<project_switch::Switcher>,
+    /// The Notes face is drawn: its tab is the current one. The Notes face
+    /// carries no switcher, so the shell cannot tell from `switcher`.
+    notes_face: bool,
 }
 
 impl PageView {
