@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Sign in as owner - Tandem</title>
+    <link rel="icon" href="{{ assets.icon }}" type="image/svg+xml">
+    <script src="{{ assets.theme }}"></script>
+    <link rel="stylesheet" href="{{ assets.tokens_css }}">
+    <link rel="stylesheet" href="{{ assets.app_css }}">
+    <script src="{{ assets.owner_link }}" defer></script>
+  </head>
+  <body class="login">
+    <main class="login__card">
+      <h1 class="login__wordmark">Sign in to Tandem</h1>
+      <p class="login__lede">This one-time link signs this browser in as the workspace owner. It works once and expires 10 minutes after it was made.</p>
+      <form class="login__form" method="post" action="/login/owner" id="owner-link-form">
+        <input type="hidden" name="code" value="" id="owner-link-code">
+        <p class="login__error" id="owner-link-error" role="alert"{% if !failed %} hidden{% endif %}>This sign-in link was already used or has expired. Run <code>tandem-cli owner-link</code> on the server for a new one.</p>
+        <noscript><p class="login__error">This page needs JavaScript to read the link.</p></noscript>
+        <button class="login__submit" id="owner-link-submit" type="submit" disabled>Sign in as owner</button>
+      </form>
+    </main>
+  </body>
+</html>

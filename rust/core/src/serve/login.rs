@@ -10,7 +10,8 @@ use tokio::sync::Semaphore;
 use super::guard::{self, Session};
 use super::*;
 use crate::store::{
-    CredentialKind, Member, SESSION_IDLE_SECONDS, Store, credential_kind, unix_now,
+    CredentialKind, Member, SESSION_IDLE_SECONDS, Store, credential_kind, owner_link_shape,
+    unix_now,
 };
 
 /// How long a wrong token waits before it is answered.
@@ -280,6 +281,99 @@ pub(crate) async fn open_session(
         }
         Err(_) => Err(SignInFailure::Server),
     }
+}
+
+#[derive(Template)]
+#[template(path = "owner_link.html")]
+struct OwnerLinkView {
+    assets: assets::Urls,
+    failed: bool,
+}
+
+fn owner_link_page(failed: bool, status: StatusCode) -> Response {
+    let mut response = match (OwnerLinkView {
+        assets: assets::urls(),
+        failed,
+    })
+    .render()
+    {
+        Ok(html) => html_response(html, status),
+        Err(error) => {
+            tracing::error!(error = ?error, "the owner link page could not be drawn");
+            return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+        }
+    };
+    // No referrer policy here: `no-referrer` makes a browser send `Origin: null`
+    // on the form post, which the same-origin rule refuses. The fragment never
+    // travels in a `Referer` anyway.
+    response
+        .headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    response
+}
+
+/// `GET /login/owner`: the page. The code rides in the URL fragment, which no
+/// server sees; the static script moves it into the form. The GET consumes
+/// nothing, so a link prefetcher cannot spend the code.
+pub(super) async fn owner_link_get(Extension(access): Extension<Access>) -> Response {
+    if !access.is_token() {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    owner_link_page(false, StatusCode::OK)
+}
+
+/// `POST /login/owner`: spend the code and open an owner session. The guard has
+/// already required a same-origin `Origin`.
+pub(super) async fn owner_link_post(
+    context: Context,
+    Extension(access): Extension<Access>,
+    Extension(throttle): Extension<LoginThrottle>,
+    session: Option<Extension<Session>>,
+    form: Result<Form<HashMap<String, String>>, FormRejection>,
+) -> Response {
+    if !access.is_token() {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    let code = form_params(form)
+        .map(|params| field(&params, "code").trim().to_string())
+        .unwrap_or_default();
+    // The shape first: a value of the wrong shape never reaches the store.
+    let taken = if owner_link_shape(&code) {
+        let store = context.store.clone();
+        match tokio::task::spawn_blocking(move || store.owner_link_take(&code, unix_now())).await {
+            Ok(Ok(taken)) => taken,
+            Ok(Err(error)) => {
+                tracing::error!(error = ?error, "the owner link could not be checked");
+                return owner_link_page(true, StatusCode::INTERNAL_SERVER_ERROR);
+            }
+            Err(_) => return owner_link_page(true, StatusCode::INTERNAL_SERVER_ERROR),
+        }
+    } else {
+        false
+    };
+    if !taken {
+        if !throttle.wrong_attempt().await {
+            tracing::warn!("owner link refused: too many wrong credentials waiting");
+            return owner_link_page(true, StatusCode::TOO_MANY_REQUESTS);
+        }
+        tracing::warn!("owner link refused: the code was not accepted");
+        return owner_link_page(true, StatusCode::UNAUTHORIZED);
+    }
+    let replacing = session.map(|Extension(session)| session.digest);
+    let id = match open_session(&context.store, &access, None, replacing).await {
+        Ok(Some(id)) => id,
+        Ok(None) | Err(SignInFailure::Server) => {
+            return owner_link_page(true, StatusCode::INTERNAL_SERVER_ERROR);
+        }
+        Err(SignInFailure::NotTokenMode) => return StatusCode::NOT_FOUND.into_response(),
+    };
+    tracing::info!("owner link accepted");
+    let mut response = see_other(&cookie_check("/"));
+    response.headers_mut().append(
+        header::SET_COOKIE,
+        guard::session_cookie(&guard::hex(&id), SESSION_IDLE_SECONDS),
+    );
+    response
 }
 
 pub(super) async fn logout_post(

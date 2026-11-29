@@ -42,6 +42,10 @@ The backup is a whole-file copy, so it also carries the `browser_sessions` rows 
 
 A token-mode `tandem serve` signs a browser in with a cookie. Each session is one row of `browser_sessions` (schema v13): a keyed digest of the session id, when it was created and when it was last used. The id is never stored, the digest is keyed with the token's digest (so changing `TANDEM_TOKEN` signs every browser out), and a session is dropped after 30 days without use. These rows are not board data: writing one never moves the revision or rolls the backup, they are outside the MCP tools, and the export leaves them out. See [ADR 0049](adr/0049-a-browser-signs-in-to-a-token-guarded-serve.md).
 
+## The owner link (schema v17)
+
+`tandem-cli owner-link` writes one row of `owner_links`: the SHA-256 digest of a 32-byte random code (base64url) and an expiry ten minutes on. Issuing deletes every earlier row, so one link is live at a time. Taking one deletes the matching unexpired row in a single statement, so a code works once even with two browsers racing, and a code of the wrong shape never reaches the lookup. Issue and take each write an access record row in the same transaction (`owner link issued` with door `cli`, `owner link used` with door `board`, actor `owner`), and neither holds the code or its digest. Like a session row, these writes never move the revision or roll the backup, and the export empties the table. See [ADR 0058](adr/0058-single-sign-on-and-the-owner-link.md).
+
 ## Members and credentials (schema v14)
 
 A team workspace knows its people ([ADR 0052](adr/0052-members-and-personal-tokens.md)). Schema v14 adds:

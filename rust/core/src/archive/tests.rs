@@ -911,6 +911,7 @@ fn import_refuses_a_store_with_a_foreign_trigger_or_a_filled_emptied_table() {
             "browser_sessions",
             "member_tokens",
             "member_signin_keys",
+            "owner_links",
             "secret_probe",
         ],
     )

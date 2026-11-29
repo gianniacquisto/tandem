@@ -60,9 +60,14 @@ pub(crate) const CARRIED_TABLES: &[&str] = &[
 /// from the export's copy only, and an import refuses an archive that carries
 /// any. `browser_sessions` (CUT-34, schema v13) is the sign-in session table;
 /// `member_tokens` and `member_signin_keys` (CUT-36, schema v14) hold the
-/// digests of personal tokens and sign-in keys.
-pub(crate) const EMPTIED_TABLES: &[&str] =
-    &["browser_sessions", "member_tokens", "member_signin_keys"];
+/// digests of personal tokens and sign-in keys; `owner_links` (TAN-905, schema
+/// v17) holds the digest of the one live owner link.
+pub(crate) const EMPTIED_TABLES: &[&str] = &[
+    "browser_sessions",
+    "member_tokens",
+    "member_signin_keys",
+    "owner_links",
+];
 
 /// The file the export archives: a committed generation of the store, scrubbed,
 /// vacuumed and left in `journal_mode=DELETE`, so no emptied row survives in a

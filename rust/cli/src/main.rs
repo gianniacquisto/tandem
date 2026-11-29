@@ -95,6 +95,13 @@ struct ExportArgs {
 }
 
 #[derive(Args)]
+struct OwnerLinkArgs {
+    /// The board's public address to put in front of the link.
+    #[arg(long, value_name = "URL")]
+    origin: Option<String>,
+}
+
+#[derive(Args)]
 struct ImportArgs {
     /// The archive to restore; `-` reads stdin.
     path: Option<String>,
@@ -131,6 +138,8 @@ enum Command {
     Export(ExportArgs),
     /// Restore an archive into an empty home (ADR 0050).
     Import(ImportArgs),
+    /// Mint a one-time link that signs a browser in as the owner (ADR 0058).
+    OwnerLink(OwnerLinkArgs),
     /// Serve the board and the MCP endpoint over HTTP (ADR 0047).
     Serve(ServeArgs),
 }
@@ -481,6 +490,7 @@ fn help_text(cli: &Cli) -> &'static str {
         Some(Command::Doctor) => return usage::verb("doctor").unwrap_or(usage::ROOT),
         Some(Command::Export(_)) => return usage::verb("export").unwrap_or(usage::ROOT),
         Some(Command::Import(_)) => return usage::verb("import").unwrap_or(usage::ROOT),
+        Some(Command::OwnerLink(_)) => return usage::verb("owner-link").unwrap_or(usage::ROOT),
         Some(Command::Serve(_)) => return usage::SERVE,
         Some(Command::Ticket { command }) => match command {
             None => return usage::group("ticket").unwrap_or(usage::ROOT),
@@ -588,6 +598,7 @@ fn run(cli: &Cli) -> Result<(), Failure> {
         Command::Doctor => doctor(&home),
         Command::Export(args) => export(&home, args),
         Command::Import(args) => import(&home, args),
+        Command::OwnerLink(args) => owner_link(&home, args),
         Command::Serve(args) => serve(&home, args),
         Command::Ticket { command } => ticket(&home, command.as_ref()),
         Command::Label { command } => label(&home, command.as_ref()),
@@ -1557,6 +1568,35 @@ fn export(home: &Home, args: &ExportArgs) -> Result<(), Failure> {
             Err(failure)
         }
     }
+}
+
+/// `owner-link [--origin <url>]`: mint the one-time link that signs a browser in
+/// as the owner (ADR 0058). It opens the home directly, like `export`, and runs
+/// beside a live `tandem serve`. The link goes to stdout; the code is never
+/// logged and exists nowhere else but the link.
+fn owner_link(home: &Home, args: &OwnerLinkArgs) -> Result<(), Failure> {
+    let origin = args
+        .origin
+        .clone()
+        .or_else(|| env::var("TANDEM_PUBLIC_ORIGIN").ok())
+        .map(|origin| origin.trim().trim_end_matches('/').to_string())
+        .filter(|origin| !origin.is_empty());
+    let store = write_store(home)?;
+    let code = store
+        .owner_link_issue(store::unix_now())
+        .map_err(|error| Failure::domain(error.into()))?;
+    match origin {
+        Some(origin) => println!("{origin}/login/owner#{code}"),
+        None => {
+            println!("/login/owner#{code}");
+            eprintln!(
+                "No origin given: put the board's https address in front of this link, or pass \
+                 --origin <url> or set TANDEM_PUBLIC_ORIGIN."
+            );
+        }
+    }
+    eprintln!("The link works once and expires in 10 minutes. A new link cancels this one.");
+    Ok(())
 }
 
 /// The permission check and the record: the one entry the door calls before it

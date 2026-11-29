@@ -61,6 +61,8 @@ Open `https://board.example.com`. You land on the login page. It has one field, 
 
 **You should see** the board, empty. You are signed in as the owner, who is not a person on the board: the owner exists to set the team up and to recover it.
 
+No token to hand, or a server whose login page takes none? Run `tandem-cli owner-link --origin https://board.example.com` on the server host and open the link it prints. The page asks for one press of **Sign in as owner** and opens the same owner session. The link works once and expires in 10 minutes. See [owner-link](cli.md#owner-link).
+
 ## 3. Bootstrap the first admin
 
 The owner adds the first admin. There is no other bootstrap path: no first-visitor signup, no variable that makes an admin on start.
@@ -136,7 +138,7 @@ The board and the notes carry a footer with the running version and a link to th
 ## Recovery
 
 - **A person lost their sign-in key.** An admin reissues it on `/people`.
-- **Every admin is locked out.** Sign in with the owner token. The owner still opens `/people` and can reissue an admin's key or add a new admin.
+- **Every admin is locked out.** Sign in with the owner token, or run `tandem-cli owner-link --origin <the board's address>` on the server host and open the link. The owner still opens `/people` and can reissue an admin's key or add a new admin. A new link cancels any earlier one, and the access record shows `owner link issued` and `owner link used`.
 - **The owner token leaked.** Set a new `TANDEM_TOKEN` and restart. Every browser is signed out, people sign back in with their own keys. Then read the access record on `/people` for acts by `owner` you did not make, and reissue or remove any key made with the old token.
 
 ## Try it locally

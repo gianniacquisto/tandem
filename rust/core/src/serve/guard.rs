@@ -52,6 +52,10 @@ pub(super) const HEALTH_ROUTE: &str = "/health";
 /// The login page and its form post: exempt from the token, by name.
 pub(super) const LOGIN_ROUTE: &str = "/login";
 
+/// The owner link page and its form post (TAN-905, ADR 0058): public like
+/// `/login`, because the one-time code is the credential.
+pub(super) const OWNER_LINK_ROUTE: &str = "/login/owner";
+
 /// The sign-out form post: behind the guard like any write.
 pub(super) const LOGOUT_ROUTE: &str = "/logout";
 
@@ -420,6 +424,7 @@ pub(super) const ROUTE_NEEDS: &[(&str, Need)] = &[
     ("/export", Need::Permit(Permission::Export)),
     (HEALTH_ROUTE, Need::Public),
     (LOGIN_ROUTE, Need::Public),
+    (OWNER_LINK_ROUTE, Need::Public),
     (LOGOUT_ROUTE, Need::Public),
     (MCP_ROUTE, Need::Permit(Permission::Board)),
     (STATIC_ROUTE, Need::Public),
@@ -569,6 +574,7 @@ pub(super) fn return_target(raw: &str) -> String {
         && !raw.chars().any(char::is_control)
         && raw.is_ascii()
         && raw != LOGIN_ROUTE
+        && !raw.starts_with("/login/owner")
         && !raw.starts_with("/login?")
         && !raw.starts_with(LOGOUT_ROUTE);
     if safe {
@@ -877,7 +883,8 @@ async fn access_guard_inner(mut request: Request, next: Next) -> Response {
                 TokenCheck::Refused => {}
             }
         }
-        let login_route = route == LOGIN_ROUTE || route == LOGOUT_ROUTE;
+        let login_route =
+            route == LOGIN_ROUTE || route == OWNER_LINK_ROUTE || route == LOGOUT_ROUTE;
         let static_asset = route == STATIC_ROUTE && method == Method::GET;
         let cookie = if route == MCP_ROUTE || static_asset {
             None
@@ -906,7 +913,7 @@ async fn access_guard_inner(mut request: Request, next: Next) -> Response {
         if let Some(session) = session {
             request.extensions_mut().insert(session);
         }
-        let exempt = (route == LOGIN_ROUTE) || static_asset;
+        let exempt = route == LOGIN_ROUTE || route == OWNER_LINK_ROUTE || static_asset;
         if !bearer && !cookie_authenticated && !exempt {
             return signed_out(&route, &method, &request);
         }
@@ -979,7 +986,8 @@ async fn finish(
     cookie_authenticated: bool,
     refreshed: Option<String>,
 ) -> Response {
-    let require_origin = cookie_authenticated || (access.is_token() && route == LOGIN_ROUTE);
+    let require_origin = cookie_authenticated
+        || (access.is_token() && (route == LOGIN_ROUTE || route == OWNER_LINK_ROUTE));
     let operator = matches!(
         request.extensions().get::<Principal>(),
         Some(Principal::Operator)
