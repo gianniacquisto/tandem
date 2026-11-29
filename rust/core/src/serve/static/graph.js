@@ -1124,11 +1124,11 @@
       var href;
       if (node.kind === 'note' && node.path) {
         base = container.getAttribute('data-note-href');
-        href = base + '&path=' + encodeURIComponent(node.path);
+        href = base + '?path=' + encodeURIComponent(node.path);
       } else if (node.kind === 'project' || node.kind === 'label') {
         base = container.getAttribute('data-concept-href');
         href =
-          base + '&kind=' + node.kind + '&name=' + encodeURIComponent(node.name);
+          base + '?kind=' + node.kind + '&name=' + encodeURIComponent(node.name);
       } else if (node.kind === 'folder') {
         selectInTree(node);
         return;

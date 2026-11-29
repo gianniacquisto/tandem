@@ -235,7 +235,7 @@ test.describe('Tandem serve browser suite', () => {
     }
   });
 
-  test('8. the project switcher opens one project at a time, keeps it across Board and Notes, and a bare visit reopens it', async ({ page }, testInfo) => {
+  test('8. the project switcher is the Board\'s alone: Notes draws none, and Board, Notes, Board keeps the remembered project', async ({ page }, testInfo) => {
     const srv = await startServer();
     try {
       srv.cli(['project', 'add', '--name', 'Other project with a long name that has to truncate']);
@@ -250,26 +250,36 @@ test.describe('Tandem serve browser suite', () => {
       await expect(page.locator('.ticket-card', { hasText: 'First card' })).toBeVisible();
       await expect(page.locator('.ticket-card', { hasText: 'Other card' })).toHaveCount(0);
 
-      // Changing the select reloads the same face for the other project.
+      // Changing the select reloads the board for the other project.
       await switcher.selectOption(other);
       await expect(page).toHaveURL(/\/board\?project=Other/);
       await expect(page.locator('.ticket-card', { hasText: 'Other card' })).toBeVisible();
       await expect(page.locator('.ticket-card', { hasText: 'First card' })).toHaveCount(0);
       await expect(page.locator('.shell__tab[aria-current="page"]')).toHaveText('Board');
 
-      // Board and Notes keep the project in both directions.
+      // Notes carries no project: a plain address, no switcher, the Notes tab current.
       await page.locator('.shell__tab', { hasText: 'Notes' }).click();
-      await expect(page).toHaveURL(/\/notes\?project=Other/);
-      await expect(page.locator('.project-switch__select')).toHaveValue(other);
+      await expect(page).toHaveURL(/\/notes(\?path=[^&]*)?$/);
+      await expect(page.locator('[data-daily]')).toBeVisible();
+      await expect(page.locator('.project-switch')).toHaveCount(0);
       await expect(page.locator('.shell__tab[aria-current="page"]')).toHaveText('Notes');
       await expect(page.locator('.focus')).toHaveCount(0);
+
+      // The graph draws none either, and a stray `?project=` is ignored.
+      await page.goto(`${srv.baseURL}/notes/graph?project=Tandem`);
+      await expect(page.locator('.project-switch')).toHaveCount(0);
+      await expect(page.locator('[data-graph-svg]')).toBeVisible();
+
+      // Board again: the remembered project is as it was left.
       await page.locator('.shell__tab', { hasText: 'Board' }).click();
       await expect(page).toHaveURL(/\/board\?project=Other/);
+      await expect(page.locator('.project-switch__select')).toHaveValue(other);
 
-      // Back on Notes, then a fresh visit to `/` reopens the last project and face.
-      await page.locator('.shell__tab', { hasText: 'Notes' }).click();
+      // A fresh visit to `/` reopens the board's remembered project, even
+      // after a Notes visit.
+      await page.goto(`${srv.baseURL}/notes`);
       await page.goto(`${srv.baseURL}/`);
-      await expect(page).toHaveURL(/\/notes\?project=Other/);
+      await expect(page).toHaveURL(/\/board\?project=Other/);
 
       await testInfo.attach('end-state', {
         body: await page.screenshot({ fullPage: true }),
@@ -489,6 +499,40 @@ test.describe('Tandem serve browser suite', () => {
 
       await page.goto(`${srv.baseURL}/board`);
       await expect(page.locator('.ticket-card__label')).toHaveCount(0);
+
+      await testInfo.attach('end-state', {
+        body: await page.screenshot({ fullPage: true }),
+        contentType: 'image/png',
+      });
+    } finally {
+      await srv.stop();
+    }
+  });
+
+  test('15. Today\'s note opens the same empty daily page whichever project the board holds, and a second press reopens it unchanged', async ({ page }, testInfo) => {
+    const srv = await startServer();
+    try {
+      srv.cli(['project', 'add', '--name', 'Second']);
+      const fs = require('node:fs');
+      const openPath = () => new URL(page.url()).searchParams.get('path');
+
+      await page.goto(`${srv.baseURL}/board?project=Tandem`);
+      await page.locator('.shell__tab', { hasText: 'Notes' }).click();
+      await expect(page.locator('[data-daily]')).toBeVisible();
+      await page.locator('[data-daily] button[type="submit"]').click();
+      await expect.poll(openPath).toMatch(/^daily\/\d{4}-\d{2}-\d{2}\.md$/);
+      const today = openPath();
+      const file = require('node:path').join(srv.home, 'notes', today);
+      expect(fs.readFileSync(file, 'utf8')).toBe('');
+      await expect(page.locator('.banner:visible')).toHaveCount(0);
+
+      // Change the project on the Board, come back, press again: same page, unchanged.
+      await page.goto(`${srv.baseURL}/board?project=Second`);
+      await page.locator('.shell__tab', { hasText: 'Notes' }).click();
+      await page.locator('[data-daily] button[type="submit"]').click();
+      await expect.poll(openPath).toBe(today);
+      expect(fs.readFileSync(file, 'utf8')).toBe('');
+      await expect(page.locator('.project-switch')).toHaveCount(0);
 
       await testInfo.attach('end-state', {
         body: await page.screenshot({ fullPage: true }),

@@ -226,6 +226,7 @@ pub(super) fn shell(
         people: context.shows_people(),
         ui_cookie: context.ui_cookie(),
         switcher: None,
+        notes_face: false,
     };
     let mut response = match page.render() {
         Ok(html) => html_response(html, status),
