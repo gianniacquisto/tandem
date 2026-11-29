@@ -11793,9 +11793,15 @@ async fn the_sheet_comment_box_is_the_live_editor_and_the_footer_names_the_chord
     let (_, _, page) = send(&app, sheet_get(&format!("/tickets/{id}"))).await;
     assert!(page.contains("Cmd/Ctrl+Enter posts a comment"), "{page}");
     assert!(!page.contains("Shift+Enter adds a line"), "{page}");
-    assert!(page.contains("data-live-store=\"sheet-comment-store\""), "{page}");
+    assert!(
+        page.contains("data-live-store=\"sheet-comment-store\""),
+        "{page}"
+    );
     assert!(page.contains("name=\"body\""), "{page}");
-    assert!(page.contains("data-placeholder=\"Write a comment"), "{page}");
+    assert!(
+        page.contains("data-placeholder=\"Write a comment"),
+        "{page}"
+    );
 }
 
 // MARK: - The project switcher and the remembered project (TAN-530)
