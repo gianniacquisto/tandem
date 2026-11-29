@@ -372,6 +372,10 @@ fn routes() -> Router<Arc<SessionContext>> {
         .route("/export", get(export::export))
         .route("/health", get(mcp::health))
         .route("/login", get(login::login_page_get).post(login::login_post))
+        .route(
+            "/login/owner",
+            get(login::owner_link_get).post(login::owner_link_post),
+        )
         .route("/logout", post(login::logout_post))
         .route("/mcp", post(mcp::mcp_post))
         .route("/static/{*path}", get(assets::static_asset))
@@ -821,6 +825,9 @@ struct PageView {
     ui_cookie: String,
     /// The project switcher and face tabs: the board and notes faces only.
     switcher: Option<project_switch::Switcher>,
+    /// The Notes face is drawn: its tab is the current one. The Notes face
+    /// carries no switcher, so the shell cannot tell from `switcher`.
+    notes_face: bool,
 }
 
 impl PageView {

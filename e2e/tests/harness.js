@@ -37,8 +37,13 @@ function runCli(bin, home, userHome, args) {
  * Starts a sandboxed `tandem serve --port 0 --host 127.0.0.1` instance,
  * seeded with one project ("Tandem"), one label ("ui"), one Backlog ticket,
  * and one note ("Index.md").
+ *
+ * With `{ token: true }` it serves in token mode (a generated TANDEM_TOKEN) and
+ * answers `baseURL` at `localhost`, where a browser keeps the `Secure` session
+ * cookie over plain http. `ownerLink()` runs `owner-link` on the home and
+ * returns the printed link.
  */
-async function startServer() {
+async function startServer(options = {}) {
   const bin = resolveBinary();
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'tandem-e2e-'));
   const home = path.join(root, 'home');
@@ -61,8 +66,11 @@ async function startServer() {
   const env = { ...process.env, TANDEM_HOME: home, HOME: userHome };
   delete env.TANDEM_AGENT;
   delete env.TANDEM_TOKEN;
+  if (options.token) {
+    env.TANDEM_TOKEN = require('node:crypto').randomBytes(32).toString('hex');
+  }
 
-  const child = spawn(bin, ['--home', home, 'serve', '--host', '127.0.0.1', '--port', '0'], {
+  const child = spawn(bin, ['--home', home, 'serve', '--host', options.token ? '0.0.0.0' : '127.0.0.1', '--port', '0'], {
     env,
     stdio: ['ignore', 'pipe', 'inherit'],
   });
@@ -74,10 +82,10 @@ async function startServer() {
     }, 10000);
 
     rl.on('line', (line) => {
-      const match = /(http:\/\/127\.0\.0\.1:\d+)/.exec(line);
+      const match = /(http:\/\/(?:127\.0\.0\.1|0\.0\.0\.0):\d+)/.exec(line);
       if (match) {
         clearTimeout(timer);
-        resolve(match[1]);
+        resolve(options.token ? match[1].replace(/127\.0\.0\.1|0\.0\.0\.0/, 'localhost') : match[1]);
       }
     });
 
@@ -118,6 +126,7 @@ async function startServer() {
     home,
     ticket,
     cli,
+    ownerLink: () => cli(['owner-link', '--origin', baseURL]).trim(),
     readNote,
     writeNote,
     stop,

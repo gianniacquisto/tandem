@@ -1,7 +1,7 @@
 //! The board surface: the filter bar, the columns and the card writes, and the
 //! shell each of them draws in.
 
-use super::project_switch::{self, Face, Switcher};
+use super::project_switch::{self, Switcher};
 use super::*;
 use crate::domain::DomainError;
 
@@ -545,6 +545,7 @@ pub(super) fn board_with_sheet(
         people: context.shows_people(),
         ui_cookie: context.ui_cookie(),
         switcher,
+        notes_face: false,
     })
     .render()
     {
@@ -606,6 +607,7 @@ fn render_response(
         people: context.shows_people(),
         ui_cookie: context.ui_cookie(),
         switcher,
+        notes_face: false,
     })
     .render()
     {
@@ -633,7 +635,7 @@ fn board_switcher(context: &Context, filters: &Filters) -> Option<Switcher> {
     if !filters.text.is_empty() {
         hidden.push(("text".to_string(), filters.text.clone()));
     }
-    project_switch::switcher(context, Face::Board, &filters.project, "/board", hidden)
+    project_switch::switcher(context, &filters.project, "/board", hidden)
 }
 
 /// `GET /board`: the project's board. One project is open at a time, so a
@@ -671,8 +673,7 @@ pub(super) async fn root_page(
             return render_response(&context, &filters, None, &headers, StatusCode::OK);
         }
     };
-    let face = project_switch::last_face(&context, &headers);
-    project_switch::redirect(face.path(), &project, &pairs)
+    project_switch::redirect("/board", &project, &pairs)
 }
 pub(super) async fn add_ticket(
     context: Context,

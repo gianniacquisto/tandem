@@ -2658,11 +2658,11 @@ async fn get_notes_renders_tree_focus_breadcrumb_and_markdown_preview_with_foote
     let (_, _, focused) = send(&app, page_get("/notes?project=Alpha&path=Index.md")).await;
     assert!(
         focused.contains("inside"),
-        "the focused tree keeps the project's folder: {focused}"
+        "a stray project value keeps the whole tree: {focused}"
     );
     assert!(
-        !focused.contains("data-path=\"projects/beta/outside.md\""),
-        "the focused tree drops another project's folder: {focused}"
+        focused.contains("data-path=\"projects/beta/outside.md\""),
+        "a stray project value narrows nothing (TAN-942): {focused}"
     );
 }
 
@@ -2894,7 +2894,7 @@ async fn post_notes_rename_and_delete_manage_a_note_and_the_open_page_follows() 
         headers
             .get("hx-replace-url")
             .and_then(|value| value.to_str().ok()),
-        Some("/notes?project=tandem&path=projects%2Ftandem%2FFinal.md&mode=edit"),
+        Some("/notes?path=projects%2Ftandem%2FFinal.md&mode=edit"),
         "the address bar follows the rename"
     );
 
@@ -6567,6 +6567,8 @@ const ROUTE_TABLE: &[(&str, &str, &str)] = &[
     ("GET", "/health", "/health"),
     ("GET", "/login", "/login"),
     ("POST", "/login", "/login"),
+    ("GET", "/login/owner", "/login/owner"),
+    ("POST", "/login/owner", "/login/owner"),
     ("POST", "/logout", "/logout"),
     ("POST", "/mcp", "/mcp"),
     ("GET", "/static/{*path}", "/static/tandem.css"),
@@ -6993,7 +6995,7 @@ async fn the_owner_token_keeps_the_header_behaviour_and_every_route_it_reached_b
     // Every route the owner reached before is still reachable: none answers it
     // 401 or 403.
     for (method, _, uri) in ROUTE_TABLE {
-        if matches!(*uri, "/login" | "/logout") && *method == "POST" {
+        if matches!(*uri, "/login" | "/login/owner" | "/logout") && *method == "POST" {
             continue;
         }
         // The owner holds no personal tokens: its tokens writes are refused
@@ -9953,7 +9955,7 @@ async fn the_read_view_draws_plain_wikilinks_as_links_and_broken_ones_as_spans()
     let (status, _, body) = send(&app, page_get("/notes?path=A.md&mode=read")).await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert!(
-        body.contains("<a class=\"wikilink\" href=\"/notes?project=&amp;path=B.md\""),
+        body.contains("<a class=\"wikilink\" href=\"/notes?path=B.md\""),
         "{body}"
     );
     assert!(body.contains("title=\"B.md\">B</a>"), "{body}");
@@ -10011,7 +10013,7 @@ async fn notes_open_follows_a_resolved_target_and_banners_a_broken_one() {
         body.contains("No single note named Missing: none exists, or two notes share the name."),
         "{body}"
     );
-    assert!(body.contains("\"/notes?project=&#38;path=A.md\""), "{body}");
+    assert!(body.contains("\"/notes?path=A.md\""), "{body}");
 
     let (status, _, body) = send(
         &app,
@@ -10082,7 +10084,7 @@ async fn serve_start_creates_the_missing_folders_and_a_label_add_creates_its_own
 }
 
 #[tokio::test]
-async fn get_notes_graph_json_answers_the_typed_graph_and_narrows_by_project() {
+async fn get_notes_graph_json_answers_the_typed_graph_and_ignores_a_project() {
     let _serial = ONE_AT_A_TIME.lock().await;
     let sandbox = Sandbox::new("notes-graph");
     let store = sandbox.store();
@@ -10137,7 +10139,10 @@ async fn get_notes_graph_json_answers_the_typed_graph_and_narrows_by_project() {
         narrowed_ids.contains(&"Other.md".to_string()),
         "it links in"
     );
-    assert!(!narrowed_ids.contains(&"projects/beta/Outside.md".to_string()));
+    assert_eq!(
+        narrowed_ids, whole_ids,
+        "a stray project value narrows nothing"
+    );
 }
 
 #[tokio::test]
@@ -10192,7 +10197,7 @@ async fn get_notes_targets_answers_projects_labels_and_each_notes_shortest_targe
 }
 
 #[tokio::test]
-async fn get_notes_graph_json_with_an_unknown_project_answers_the_error() {
+async fn get_notes_graph_json_ignores_an_unknown_project() {
     let _serial = ONE_AT_A_TIME.lock().await;
     let sandbox = Sandbox::new("notes-graph-unknown");
     let store = sandbox.store();
@@ -10200,15 +10205,11 @@ async fn get_notes_graph_json_with_an_unknown_project_answers_the_error() {
     let app = router(context(store));
 
     let (status, headers, body) = get(&app, "/notes/graph.json?project=Nope").await;
-    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(headers[header::CONTENT_TYPE], "application/json");
-    let answer: serde_json::Value = serde_json::from_str(&body).expect("the error is JSON");
-    let message = answer["error"].as_str().expect("an error message");
-    assert!(
-        message.contains("Nope") && message.contains("Alpha"),
-        "{message}"
-    );
-    assert!(answer.get("nodes").is_none(), "never an empty graph");
+    let answer: serde_json::Value = serde_json::from_str(&body).expect("the answer is JSON");
+    assert!(answer.get("nodes").is_some(), "the whole graph: {body}");
+    assert!(answer.get("error").is_none(), "never an error: {body}");
 }
 
 #[test]
@@ -10239,8 +10240,8 @@ async fn get_notes_graph_renders_the_container_the_switch_and_keeps_the_focus() 
     assert_eq!(status, StatusCode::OK, "{body}");
     assert!(body.contains("id=\"notes-graph\""), "the container: {body}");
     assert!(
-        body.contains("data-src=\"/notes/graph.json?project=Alpha\""),
-        "the JSON source carries the focus: {body}"
+        body.contains("data-src=\"/notes/graph.json\""),
+        "the JSON source is the whole vault: {body}"
     );
     assert!(
         body.contains("aria-label=\"Notes view\""),
@@ -10264,8 +10265,8 @@ async fn get_notes_graph_renders_the_container_the_switch_and_keeps_the_focus() 
         "both switch links push the URL: {body}"
     );
     assert!(
-        note_side.contains("project=Alpha"),
-        "the Note side keeps the focus: {note_side}"
+        !note_side.contains("project="),
+        "the Note side carries no project: {note_side}"
     );
     assert!(
         !body.contains("data-relations-toggle"),
@@ -10364,8 +10365,8 @@ async fn get_notes_with_a_note_renders_the_switch_with_note_pressed_and_a_graph_
         .find(|piece| piece.contains("data-view=\"graph\""))
         .expect("the Graph side");
     assert!(
-        graph_side.contains("/notes/graph?project=Alpha"),
-        "the Graph link keeps the focus: {graph_side}"
+        graph_side.contains("href=\"/notes/graph\""),
+        "the Graph link carries no project: {graph_side}"
     );
     assert!(graph_side.contains("hx-push-url=\"true\""), "{graph_side}");
     assert!(!body.contains("id=\"notes-graph\""));
@@ -10567,10 +10568,7 @@ async fn an_unknown_concept_draws_the_error_banner_and_never_a_path() {
             "{uri}: {body}"
         );
         assert!(body.contains("on the board."), "{uri}: {body}");
-        assert!(
-            body.contains("href=\"/notes?project=\""),
-            "a way back: {body}"
-        );
+        assert!(body.contains("href=\"/notes\""), "a way back: {body}");
     }
 }
 
@@ -10628,7 +10626,7 @@ async fn a_note_lists_the_projects_and_labels_it_links_to() {
 }
 
 #[tokio::test]
-async fn todays_note_starts_with_the_about_line_only_when_a_project_is_focused() {
+async fn todays_note_is_created_empty_whatever_project_the_form_carries() {
     let _serial = ONE_AT_A_TIME.lock().await;
     let sandbox = Sandbox::new("notes-daily-about");
     let store = sandbox.store();
@@ -10636,16 +10634,28 @@ async fn todays_note_starts_with_the_about_line_only_when_a_project_is_focused()
     let notes = vault(&store);
     let app = router(context(store));
 
-    let _ = send(
-        &app,
-        form_request("/notes/daily", "date=2026-11-14&project=alpha"),
-    )
-    .await;
-    assert_eq!(
-        notes.read("daily/2026-11-14.md").expect("read").value.text,
-        "About: [[project:Alpha]]\n",
-        "the board's spelling of the focused project"
-    );
+    for (date, extra) in [
+        ("2026-11-14", "&project=alpha"),
+        ("2026-11-15", "&project="),
+        ("2026-11-16", "&project=Unknown"),
+        ("2026-11-17", ""),
+    ] {
+        let (status, _, body) = send(
+            &app,
+            form_request("/notes/daily", &format!("date={date}{extra}")),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(
+            notes
+                .read(&format!("daily/{date}.md"))
+                .expect("read")
+                .value
+                .text,
+            "",
+            "no About line, whatever project came with the form"
+        );
+    }
     notes
         .write("daily/2026-11-14.md", "mine", None)
         .expect("written");
@@ -10658,26 +10668,6 @@ async fn todays_note_starts_with_the_about_line_only_when_a_project_is_focused()
         notes.read("daily/2026-11-14.md").expect("read").value.text,
         "mine",
         "an existing page is untouched"
-    );
-    let _ = send(
-        &app,
-        form_request("/notes/daily", "date=2026-11-15&project="),
-    )
-    .await;
-    assert_eq!(
-        notes.read("daily/2026-11-15.md").expect("read").value.text,
-        "",
-        "no focus, an empty page"
-    );
-    let _ = send(
-        &app,
-        form_request("/notes/daily", "date=2026-11-16&project=Unknown"),
-    )
-    .await;
-    assert_eq!(
-        notes.read("daily/2026-11-16.md").expect("read").value.text,
-        "",
-        "an unknown project is no focus"
     );
 }
 
@@ -11148,12 +11138,12 @@ async fn closing_a_tab_lands_on_the_right_neighbour_else_the_left_else_the_empty
             .unwrap();
         href.replace("&#38;", "&")
     };
-    assert_eq!(close_of("b.md"), "/notes?project=&path=c.md&close=b.md");
-    assert_eq!(close_of("a.md"), "/notes?project=&path=b.md&close=a.md");
+    assert_eq!(close_of("b.md"), "/notes?path=c.md&close=b.md");
+    assert_eq!(close_of("a.md"), "/notes?path=b.md&close=a.md");
 
     let (_, headers, body) = send(
         &app,
-        notes_get_with_cookie("/notes?project=&path=c.md&close=b.md", &cookie, true),
+        notes_get_with_cookie("/notes?path=c.md&close=b.md", &cookie, true),
     )
     .await;
     assert_eq!(strip_paths(&body), ["a.md", "c.md"]);
@@ -11162,7 +11152,7 @@ async fn closing_a_tab_lands_on_the_right_neighbour_else_the_left_else_the_empty
         headers
             .get("hx-replace-url")
             .and_then(|value| value.to_str().ok()),
-        Some("/notes?project=&path=c.md"),
+        Some("/notes?path=c.md"),
         "the address bar drops the spent close"
     );
 
@@ -11182,10 +11172,7 @@ async fn closing_a_tab_lands_on_the_right_neighbour_else_the_left_else_the_empty
     )
     .await;
     let item = body.split("data-tab-path=\"a.md\"").nth(1).unwrap();
-    assert!(
-        item.contains("href=\"/notes?project=&#38;close=a.md\""),
-        "{item}"
-    );
+    assert!(item.contains("href=\"/notes?close=a.md\""), "{item}");
 }
 
 #[tokio::test]
@@ -11262,7 +11249,7 @@ async fn a_bare_notes_visit_reopens_the_active_note() {
         send_once(&app, notes_get_with_cookie("/notes", &cookie, false)).await;
     assert_eq!(status, StatusCode::SEE_OTHER);
     let target = location(&headers);
-    assert_eq!(target, "/notes?project=&path=b.md");
+    assert_eq!(target, "/notes?path=b.md");
     assert!(headers.get(header::SET_COOKIE).is_none());
 
     let (status, _, body) = send(&app, notes_get_with_cookie(&target, &cookie, false)).await;
@@ -11318,7 +11305,7 @@ async fn only_a_bare_notes_visit_restores() {
     .await;
     assert_eq!(status, StatusCode::OK);
     assert!(body.contains("data-tab-path=\"a.md\""));
-    for uri in ["/notes?project=", "/notes/graph"] {
+    for uri in ["/notes/graph"] {
         let (status, headers, _) = send(&app, notes_get_with_cookie(uri, &cookie, false)).await;
         assert_eq!(status, StatusCode::OK, "{uri}");
         assert!(headers.get(header::LOCATION).is_none(), "{uri}");
@@ -11355,8 +11342,8 @@ async fn the_graphs_note_switch_is_bare_without_a_focus() {
     );
     let (_, _, body) = send(&app, page_get("/notes/graph?project=Tandem")).await;
     assert!(
-        body.contains("data-view=\"note\" href=\"/notes?project=Tandem\""),
-        "{body}"
+        body.contains("data-view=\"note\" href=\"/notes\""),
+        "a stray project value is dropped from the link: {body}"
     );
 }
 
@@ -11373,7 +11360,7 @@ async fn the_graph_keeps_the_active_tab_so_the_note_switch_restores_it() {
     let (status, headers, _) =
         send_once(&app, notes_get_with_cookie("/notes", &cookie, false)).await;
     assert_eq!(status, StatusCode::SEE_OTHER);
-    assert_eq!(location(&headers), "/notes?project=&path=b.md");
+    assert_eq!(location(&headers), "/notes?path=b.md");
 }
 
 // MARK: - The label filter takes several labels (TAN-867)
@@ -11698,7 +11685,7 @@ async fn the_board_header_holds_the_project_switcher_and_tabs_that_carry_the_pro
         .expect("the shell draws a header");
     assert!(
         header_html.contains(
-            "<select class=\"project-switch__select\" name=\"project\" aria-label=\"Project\">"
+            "<select class=\"project-switch__select\" name=\"project\" aria-label=\"Project\" data-picker data-picker-placeholder=\"Find a project\">"
         ),
         "the switcher is in the header: {header_html}"
     );
@@ -11720,8 +11707,8 @@ async fn the_board_header_holds_the_project_switcher_and_tabs_that_carry_the_pro
         "Board is current and carries the project: {header_html}"
     );
     assert!(
-        header_html.contains("<a class=\"shell__tab\" href=\"/notes?project=Alpha\">Notes</a>"),
-        "Notes carries the project: {header_html}"
+        header_html.contains("<a class=\"shell__tab\" href=\"/notes\">Notes</a>"),
+        "Notes is a plain link: {header_html}"
     );
     assert!(page.contains("Café alpha") && !page.contains("Beta one"));
     assert!(
@@ -11745,7 +11732,7 @@ async fn the_board_header_holds_the_project_switcher_and_tabs_that_carry_the_pro
 }
 
 #[tokio::test]
-async fn the_notes_header_keeps_the_open_note_across_a_project_switch() {
+async fn the_notes_header_draws_no_switcher_and_leaves_the_remembered_project_alone() {
     let _serial = ONE_AT_A_TIME.lock().await;
     let sandbox = Sandbox::new("switch-notes");
     let store = sandbox.store();
@@ -11759,31 +11746,28 @@ async fn the_notes_header_keeps_the_open_note_across_a_project_switch() {
     assert_eq!(status, StatusCode::OK, "{page}");
     let header_html = page.split("</header>").next().unwrap();
     assert!(
-        header_html.contains("<option value=\"Beta\" selected>Beta</option>"),
-        "{header_html}"
+        !header_html.contains("project-switch"),
+        "Notes draws no switcher: {header_html}"
     );
     assert!(
-        header_html.contains("<input type=\"hidden\" name=\"path\" value=\"Index.md\">"),
-        "the switcher form keeps the open note: {header_html}"
+        header_html.contains("href=\"/notes\" aria-current=\"page\">Notes</a>")
+            && header_html.contains("href=\"/board\">Board</a>"),
+        "plain face tabs, Notes current: {header_html}"
     );
     assert!(
-        header_html.contains("href=\"/notes?project=Beta\" aria-current=\"page\">Notes</a>")
-            && header_html.contains("href=\"/board?project=Beta\">Board</a>"),
-        "{header_html}"
+        !page.contains("name=\"project\""),
+        "no project input on the notes page: {page}"
     );
     assert!(
-        !page.contains("notes-focus") && !page.contains("show_all"),
-        "the notes aside has no project picker: {page}"
+        set_cookies(&headers)
+            .iter()
+            .all(|cookie| !cookie.starts_with("tandem_7700_last=")),
+        "the notes face never writes the remembered project"
     );
-    let cookie = set_cookies(&headers)
-        .into_iter()
-        .find(|cookie| cookie.starts_with("tandem_7700_last="))
-        .expect("the notes face remembers the project");
-    assert!(cookie.contains("notes"), "{cookie}");
 }
 
 #[tokio::test]
-async fn a_bare_board_or_notes_visit_goes_to_the_first_project() {
+async fn a_bare_board_visit_goes_to_the_first_project_and_a_bare_notes_visit_does_not_redirect() {
     let _serial = ONE_AT_A_TIME.lock().await;
     let sandbox = Sandbox::new("switch-first");
     let store = sandbox.store();
@@ -11793,26 +11777,35 @@ async fn a_bare_board_or_notes_visit_goes_to_the_first_project() {
     let (status, headers, _) = get_once(&app, "/board").await;
     assert_eq!(status, StatusCode::SEE_OTHER);
     assert_eq!(location(&headers), "/board?project=Alpha");
-    let (status, headers, _) = get_once(&app, "/notes").await;
-    assert_eq!(status, StatusCode::SEE_OTHER);
-    assert_eq!(location(&headers), "/notes?project=Alpha");
+    let (status, _, page) = get_once(&app, "/notes").await;
+    assert_eq!(status, StatusCode::OK, "{page}");
+    assert!(!page.contains("project-switch"), "{page}");
     let (status, headers, _) = get_once(&app, "/").await;
     assert_eq!(status, StatusCode::SEE_OTHER);
     assert_eq!(location(&headers), "/board?project=Alpha");
 }
 
 #[tokio::test]
-async fn the_remembered_project_and_face_decide_where_a_bare_visit_lands() {
+async fn the_remembered_project_decides_where_a_bare_visit_lands() {
     let _serial = ONE_AT_A_TIME.lock().await;
     let sandbox = Sandbox::new("switch-remember");
     let store = sandbox.store();
     setup_board(&store);
     let app = router(context(store));
 
+    // An older cookie that names the notes face still lands on the board.
     let notes_cookie = last_cookie_header("Beta", "notes");
     let (status, headers, _) = get_cookie_once(&app, "/", &notes_cookie).await;
     assert_eq!(status, StatusCode::SEE_OTHER);
-    assert_eq!(location(&headers), "/notes?project=Beta");
+    assert_eq!(location(&headers), "/board?project=Beta");
+    // Reading Notes leaves that cookie alone.
+    let (status, headers, _) = get_cookie_once(&app, "/notes", &notes_cookie).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(
+        set_cookies(&headers)
+            .iter()
+            .all(|c| !c.starts_with("tandem_7700_last="))
+    );
     let (_, headers, _) = get_cookie_once(&app, "/board", &notes_cookie).await;
     assert_eq!(
         location(&headers),
@@ -11870,18 +11863,182 @@ async fn an_unknown_project_or_a_stale_cookie_redirects_to_one_that_exists() {
 }
 
 #[tokio::test]
-async fn with_no_projects_both_faces_draw_a_disabled_switcher_and_do_not_redirect() {
+async fn with_no_projects_the_board_draws_a_disabled_switcher_and_notes_draws_none() {
     let _serial = ONE_AT_A_TIME.lock().await;
     let sandbox = Sandbox::new("switch-none");
     let app = router(context(sandbox.store()));
 
-    for uri in ["/board", "/notes"] {
-        let (status, _, page) = get_once(&app, uri).await;
-        assert_eq!(status, StatusCode::OK, "{uri}: {page}");
-        assert!(
-            page.contains("name=\"project\" aria-label=\"Project\" disabled"),
-            "{uri} draws a disabled switcher: {page}"
-        );
-        assert!(page.contains("No projects"), "{uri}: {page}");
+    let (status, _, page) = get_once(&app, "/board").await;
+    assert_eq!(status, StatusCode::OK, "{page}");
+    assert!(
+        page.contains("name=\"project\" aria-label=\"Project\" data-picker data-picker-placeholder=\"Find a project\" disabled"),
+        "the board draws a disabled switcher: {page}"
+    );
+    assert!(page.contains("No projects"), "{page}");
+    let (status, _, page) = get_once(&app, "/notes").await;
+    assert_eq!(status, StatusCode::OK, "{page}");
+    assert!(!page.contains("project-switch"), "notes draws none: {page}");
+}
+
+// MARK: - The owner link (TAN-905, ADR 0058)
+
+fn owner_body(code: &str) -> String {
+    serde_urlencoded::to_string([("code", code)]).expect("the form encodes")
+}
+
+async fn spend_owner_link(app: &Router, code: &str) -> (StatusCode, HeaderMap, String) {
+    send(
+        app,
+        remote_form("/login/owner", &owner_body(code), Some(REMOTE_ORIGIN), None),
+    )
+    .await
+}
+
+#[tokio::test]
+async fn the_owner_link_page_is_public_never_cached_and_consumes_nothing() {
+    let _serial = ONE_AT_A_TIME.lock().await;
+    let sandbox = Sandbox::new("owner-link-page");
+    let store = sandbox.store();
+    let app = remote_app(store.clone(), TOKEN);
+    let code = store.owner_link_issue(crate::store::unix_now()).unwrap();
+
+    let (status, headers, body) = send(&app, remote_get("/login/owner", None)).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(headers[header::CACHE_CONTROL], "no-store");
+    assert!(body.contains("Sign in as owner"), "{body}");
+    assert!(
+        body.contains("It works once and expires 10 minutes"),
+        "{body}"
+    );
+    assert!(body.contains("owner-link.js"), "{body}");
+    assert_eq!(
+        headers[header::REFERRER_POLICY],
+        "same-origin",
+        "a no-referrer policy would make the form post carry Origin: null"
+    );
+    assert!(!body.contains("name=\"referrer\""), "{body}");
+    assert!(body.contains("disabled"), "no code, no button: {body}");
+    assert!(!body.contains(&code));
+
+    // A GET (a prefetcher) never spends the code.
+    let (status, _, _) = spend_owner_link(&app, &code).await;
+    assert_eq!(status, StatusCode::SEE_OTHER);
+}
+
+#[tokio::test]
+async fn an_owner_link_signs_in_as_the_owner_once() {
+    let _serial = ONE_AT_A_TIME.lock().await;
+    let sandbox = Sandbox::new("owner-link-once");
+    let store = sandbox.store();
+    let app = remote_app(store.clone(), TOKEN);
+    let code = store.owner_link_issue(crate::store::unix_now()).unwrap();
+
+    let (status, headers, _) = spend_owner_link(&app, &code).await;
+    assert_eq!(status, StatusCode::SEE_OTHER);
+    assert_eq!(headers[header::CACHE_CONTROL], "no-store");
+    let cookie = session_cookie_pair(&headers).expect("a taken code sets the cookie");
+    let (status, _, body) = send(&app, remote_get("/board", Some(&cookie))).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(body.contains("Sign out"), "{body}");
+    let (status, _, _) = send(&app, remote_get("/people", Some(&cookie))).await;
+    assert_ne!(
+        status,
+        StatusCode::FORBIDDEN,
+        "an owner session, not a member"
+    );
+
+    let (status, headers, body) = spend_owner_link(&app, &code).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    assert!(session_cookie_pair(&headers).is_none());
+    assert!(body.contains("already used or has expired"), "{body}");
+    assert!(body.contains("tandem-cli owner-link"), "{body}");
+    assert!(!body.contains(&code), "the attempt is not echoed");
+}
+
+#[tokio::test]
+async fn an_expired_wrong_shaped_or_replaced_owner_link_is_refused_with_no_cookie() {
+    let _serial = ONE_AT_A_TIME.lock().await;
+    let sandbox = Sandbox::new("owner-link-refused");
+    let store = sandbox.store();
+    let app = remote_app(store.clone(), TOKEN);
+    let now = crate::store::unix_now();
+
+    let expired = store.owner_link_issue(now - 601).unwrap();
+    let (status, headers, _) = spend_owner_link(&app, &expired).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    assert!(session_cookie_pair(&headers).is_none());
+
+    for wrong in ["", "short", &"!".repeat(43), TOKEN] {
+        let (status, headers, _) = spend_owner_link(&app, wrong).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED, "{wrong:?}");
+        assert!(session_cookie_pair(&headers).is_none());
+    }
+
+    let first = store.owner_link_issue(now).unwrap();
+    let second = store.owner_link_issue(now).unwrap();
+    let (status, _, _) = spend_owner_link(&app, &first).await;
+    assert_eq!(
+        status,
+        StatusCode::UNAUTHORIZED,
+        "a new link cancels the old"
+    );
+    let (status, _, _) = spend_owner_link(&app, &second).await;
+    assert_eq!(status, StatusCode::SEE_OTHER);
+}
+
+#[tokio::test]
+async fn an_owner_link_post_from_another_origin_is_refused_and_spends_nothing() {
+    let _serial = ONE_AT_A_TIME.lock().await;
+    let sandbox = Sandbox::new("owner-link-origin");
+    let store = sandbox.store();
+    let app = remote_app(store.clone(), TOKEN);
+    let code = store.owner_link_issue(crate::store::unix_now()).unwrap();
+
+    for origin in [None, Some("https://evil.example"), Some("null")] {
+        let (status, headers, _) = send(
+            &app,
+            remote_form("/login/owner", &owner_body(&code), origin, None),
+        )
+        .await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "origin {origin:?}");
+        assert!(session_cookie_pair(&headers).is_none());
+    }
+    let (status, _, _) = spend_owner_link(&app, &code).await;
+    assert_eq!(
+        status,
+        StatusCode::SEE_OTHER,
+        "the refused posts left it live"
+    );
+}
+
+#[tokio::test]
+async fn the_owner_link_routes_do_not_exist_off_token_mode() {
+    let _serial = ONE_AT_A_TIME.lock().await;
+    let sandbox = Sandbox::new("owner-link-modes");
+    let open = router(SessionContext {
+        access: Access::open(7700),
+        ..context(sandbox.store())
+    });
+    let loopback = router(context(sandbox.store()));
+    for app in [&open, &loopback] {
+        let host = if std::ptr::eq(app, &open) {
+            REMOTE_HOST
+        } else {
+            "127.0.0.1:7700"
+        };
+        let page = Request::builder()
+            .uri("/login/owner")
+            .header(header::HOST, host)
+            .body(Body::empty())
+            .expect("the request builds");
+        assert_eq!(send(app, page).await.0, StatusCode::NOT_FOUND);
+        let post = Request::builder()
+            .method("POST")
+            .uri("/login/owner")
+            .header(header::HOST, host)
+            .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+            .body(Body::from(owner_body(&"a".repeat(43))))
+            .expect("the request builds");
+        assert_eq!(send(app, post).await.0, StatusCode::NOT_FOUND);
     }
 }

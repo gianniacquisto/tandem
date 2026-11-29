@@ -36,7 +36,7 @@
         "ok": true
       },
       {
-        "detail": "binary 2.0.0; this build writes schema v16; no store yet",
+        "detail": "binary 2.0.0; this build writes schema v17; no store yet",
         "name": "versions",
         "ok": true
       },

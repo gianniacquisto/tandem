@@ -25,7 +25,7 @@
           the button below is the way without it, shown when it takes focus. -#}
       <form class="project-switch" method="get" action="{{ sw.action }}" aria-label="Project">
         <span class="project-switch__sep" aria-hidden="true">/</span>
-        <select class="project-switch__select" name="project" aria-label="Project"{% if sw.disabled %} disabled{% endif %}>
+        <select class="project-switch__select" name="project" aria-label="Project" data-picker data-picker-placeholder="Find a project"{% if sw.disabled %} disabled{% endif %}>
           {%- for option in sw.options %}
           <option value="{{ option.value }}"{% if option.selected %} selected{% endif %}{% if option.value.is_empty() && !sw.disabled %} disabled{% endif %}>{{ option.label }}</option>
           {%- endfor %}
@@ -36,13 +36,13 @@
         <button type="submit" class="project-switch__go">Open project</button>
       </form>
       <nav class="shell__tabs" aria-label="Faces">
-        <a class="shell__tab" href="{{ sw.board_href }}"{% if sw.board_current() %} aria-current="page"{% endif %}>Board</a>
-        <a class="shell__tab" href="{{ sw.notes_href }}"{% if sw.notes_current() %} aria-current="page"{% endif %}>Notes</a>
+        <a class="shell__tab" href="{{ sw.board_href }}" aria-current="page">Board</a>
+        <a class="shell__tab" href="{{ sw.notes_href }}">Notes</a>
       </nav>
       {%- else %}
       <nav class="shell__tabs" aria-label="Faces">
         <a class="shell__tab" href="/board">Board</a>
-        <a class="shell__tab" href="/notes">Notes</a>
+        <a class="shell__tab" href="/notes"{% if notes_face %} aria-current="page"{% endif %}>Notes</a>
       </nav>
       {%- endif %}
       <details class="menu theme-menu">

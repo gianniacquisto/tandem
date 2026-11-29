@@ -1,7 +1,6 @@
 //! The notes surface: the tree, the note pane, the editor and the
 //! writes that move, create and save a note.
 
-use super::project_switch::{self, Face, Switcher};
 use super::sheet::sheet_handle;
 use super::*;
 use crate::domain::DomainError;
@@ -10,17 +9,13 @@ use crate::notes::wikilink::{BoardNames, ConceptKind, LinkResolution, typed_targ
 
 // MARK: - The notes page
 
-/// `GET /notes/graph.json?project=<name>`: the vault as typed nodes and edges
-/// for the graph view. The project value is matched against the board's names
-/// and never builds a path. A failure answers a JSON error, never an empty graph.
+/// `GET /notes/graph.json`: the whole vault as typed nodes and edges for the
+/// graph view. A stray `project` value is ignored. A failure answers a JSON error, never an empty graph.
 pub(super) async fn note_graph(
     context: Context,
-    Query(params): Query<HashMap<String, String>>,
+    Query(_ignored): Query<HashMap<String, String>>,
 ) -> Response {
-    let project = field(&params, "project").trim().to_string();
-    let scope = crate::notes::GraphScope {
-        project: Some(project).filter(|project| !project.is_empty()),
-    };
+    let scope = crate::notes::GraphScope::default();
     let graph = crate::rpc::vault::try_names(&context.board())
         .and_then(|names| context.notes().graph(&names, &scope));
     let (status, body) = match graph {
@@ -219,7 +214,6 @@ struct NotesView {
     note_switch_href: String,
     graph_switch_href: String,
     rows: Vec<TreeRowView>,
-    active_project: String,
     path: Option<String>,
     crumbs: Vec<Crumb>,
     mode: &'static str,
@@ -280,19 +274,14 @@ struct TabView {
     close_href: String,
 }
 
-/// The notes view's own URL: the focus, the show-all escape and one note.
-fn notes_href(project: &str, path: Option<&str>, mode: Option<&str>) -> String {
-    notes_href_closing(project, path, mode, None)
+/// The notes view's own URL: one note and its mode.
+fn notes_href(path: Option<&str>, mode: Option<&str>) -> String {
+    notes_href_closing(path, mode, None)
 }
 
 /// `notes_href`, plus the tab the request closes.
-fn notes_href_closing(
-    project: &str,
-    path: Option<&str>,
-    mode: Option<&str>,
-    close: Option<&str>,
-) -> String {
-    let mut pairs: Vec<(&str, String)> = vec![("project", project.to_string())];
+fn notes_href_closing(path: Option<&str>, mode: Option<&str>, close: Option<&str>) -> String {
+    let mut pairs: Vec<(&str, String)> = Vec::new();
     if let Some(path) = path {
         pairs.push(("path", path.to_string()));
     }
@@ -302,66 +291,27 @@ fn notes_href_closing(
     if let Some(close) = close {
         pairs.push(("close", close.to_string()));
     }
+    if pairs.is_empty() {
+        return "/notes".to_string();
+    }
     match serde_urlencoded::to_string(&pairs) {
         Ok(query) => format!("/notes?{query}"),
         Err(_) => "/notes".to_string(),
     }
 }
 
-/// The graph view's own URL, keeping the focus and the show-all escape.
-fn graph_href(project: &str) -> String {
-    let pairs: Vec<(&str, String)> = vec![("project", project.to_string())];
-    match serde_urlencoded::to_string(&pairs) {
-        Ok(query) => format!("/notes/graph?{query}"),
-        Err(_) => "/notes/graph".to_string(),
-    }
+/// The graph view's own URL.
+fn graph_href() -> String {
+    "/notes/graph".to_string()
 }
 
-/// What the graph container carries: the JSON source (scoped by the focus) and
-/// the click prefixes, each already holding the focus params.
-fn graph_pane(project: &str) -> GraphPane {
-    let pairs: Vec<(&str, String)> = vec![("project", project.to_string())];
-    let query = serde_urlencoded::to_string(&pairs).unwrap_or_default();
-    let src = if project.is_empty() {
-        "/notes/graph.json".to_string()
-    } else {
-        match serde_urlencoded::to_string([("project", project)]) {
-            Ok(query) => format!("/notes/graph.json?{query}"),
-            Err(_) => "/notes/graph.json".to_string(),
-        }
-    };
+/// What the graph container carries: the JSON source and the click prefixes.
+fn graph_pane() -> GraphPane {
     GraphPane {
-        src,
-        note_href: format!("/notes?{query}"),
-        concept_href: format!("/notes/concept?{query}"),
+        src: "/notes/graph.json".to_string(),
+        note_href: "/notes".to_string(),
+        concept_href: "/notes/concept".to_string(),
     }
-}
-
-/// The tree the focus draws: the `projects` folder narrowed to the one project
-/// folder its name answers, case-insensitively. No focus, no matching folder
-/// (ambiguous, renamed or absent) draws the whole vault, so a focus never hides
-/// notes.
-fn focus_nodes(nodes: Vec<NotesNode>, active: Option<&str>) -> Vec<NotesNode> {
-    let Some(active) = active.filter(|active| !active.trim().is_empty()) else {
-        return nodes;
-    };
-    let wanted = active.trim().to_lowercase();
-    let mut out = nodes;
-    for node in &mut out {
-        if node.kind != NodeKind::Folder || node.path != "projects" {
-            continue;
-        }
-        let narrowed: Vec<NotesNode> = node
-            .children
-            .iter()
-            .filter(|child| child.kind == NodeKind::Folder && child.name.to_lowercase() == wanted)
-            .cloned()
-            .collect();
-        if narrowed.len() == 1 {
-            node.children = narrowed;
-        }
-    }
-    out
 }
 
 fn note_paths(nodes: &[NotesNode], out: &mut Vec<String>) {
@@ -475,11 +425,10 @@ fn flatten_tree(
 }
 
 /// Where a project or label page opens.
-fn concept_href(project: &str, kind: ConceptKind, name: &str) -> String {
+fn concept_href(kind: ConceptKind, name: &str) -> String {
     let pairs: Vec<(&str, String)> = vec![
         ("kind", kind.word().to_string()),
         ("name", name.to_string()),
-        ("project", project.to_string()),
     ];
     match serde_urlencoded::to_string(&pairs) {
         Ok(query) => format!("/notes/concept?{query}"),
@@ -601,7 +550,6 @@ fn render_notes(
     tabs_cookie: Option<&ui_state::TabsState>,
     relations: Option<&ui_state::RelationsState>,
 ) -> Result<NotesView, String> {
-    let project = field(params, "project").trim().to_string();
     let graph_view = field(params, "view") == "graph";
     let mut path = params
         .get("path")
@@ -687,7 +635,7 @@ fn render_notes(
         let note_row = |note_path: &str, detail: String| RelRow {
             name: note_name(note_path),
             detail,
-            href: Some(notes_href(&project, Some(note_path), None)),
+            href: Some(notes_href(Some(note_path), None)),
             swap: true,
         };
         let mut linked_from: Vec<(String, String)> = Vec::new();
@@ -786,7 +734,7 @@ fn render_notes(
                             RelRow {
                                 name: child.name.clone(),
                                 detail: format!("label, {count}"),
-                                href: Some(concept_href(&project, ConceptKind::Label, &child.name)),
+                                href: Some(concept_href(ConceptKind::Label, &child.name)),
                                 swap: true,
                             }
                         } else {
@@ -851,14 +799,13 @@ fn render_notes(
         }
     }
 
-    let focused = focus_nodes(tree, Some(&project));
     let mut rows = Vec::new();
-    flatten_tree(&focused, 0, &names, &mut rows);
+    flatten_tree(&tree, 0, &names, &mut rows);
     for row in &mut rows {
         if row.folder {
             continue;
         }
-        row.href = notes_href(&project, Some(&row.path), None);
+        row.href = notes_href(Some(&row.path), None);
         row.selected = path.as_deref() == Some(row.path.as_str());
     }
     fold_rows(&mut rows, fold_state);
@@ -928,7 +875,7 @@ fn render_notes(
                     links_to.push(RelRow {
                         name: name.clone(),
                         detail,
-                        href: Some(concept_href(&project, kind, name)),
+                        href: Some(concept_href(kind, name)),
                         swap: true,
                     });
                 }
@@ -938,9 +885,8 @@ fn render_notes(
                         .cloned()
                         .unwrap_or_else(|| vault.resolve_with(target, &names))
                 };
-                let href = |path: &str| notes_href(&project, Some(path), None);
-                let concept_link =
-                    |kind: ConceptKind, name: &str| concept_href(&project, kind, name);
+                let href = |path: &str| notes_href(Some(path), None);
+                let concept_link = |kind: ConceptKind, name: &str| concept_href(kind, name);
                 let html = markdown::document_with_links(
                     &TicketMarkdown::blocks(Some(&content.text)),
                     &markdown::Wikilinks {
@@ -962,7 +908,7 @@ fn render_notes(
                             .into_iter()
                             .map(|backlink| BacklinkRow {
                                 name: note_name(&backlink.path),
-                                href: notes_href(&project, Some(&backlink.path), None),
+                                href: notes_href(Some(&backlink.path), None),
                                 line: backlink.line,
                             })
                             .collect();
@@ -1064,9 +1010,8 @@ fn render_notes(
                 current_path.clone()
             };
             TabView {
-                href: notes_href(&project, Some(&label.path), None),
+                href: notes_href(Some(&label.path), None),
                 close_href: notes_href_closing(
-                    &project,
                     Some(&next)
                         .filter(|next| !next.is_empty())
                         .map(String::as_str),
@@ -1083,16 +1028,11 @@ fn render_notes(
         .collect();
 
     Ok(NotesView {
-        graph: graph_view.then(|| graph_pane(&project)),
-        note_switch_href: if project.is_empty() {
-            // Bare, so leaving the graph brings back the open note (TAN-877).
-            "/notes".to_string()
-        } else {
-            notes_href(&project, None, None)
-        },
-        graph_switch_href: graph_href(&project),
+        graph: graph_view.then(graph_pane),
+        // Bare, so leaving the graph brings back the open note (TAN-877).
+        note_switch_href: "/notes".to_string(),
+        graph_switch_href: graph_href(),
         rows,
-        active_project: field(params, "project").to_string(),
         path: path.clone(),
         crumbs,
         mode,
@@ -1132,7 +1072,7 @@ fn render_notes(
             }),
         error: render_error,
         conflict,
-        focus_url: notes_href(&project, path.as_deref(), None),
+        focus_url: notes_href(path.as_deref(), None),
         tabs,
         tabs_state,
     })
@@ -1224,15 +1164,11 @@ fn notes_response(
     } else {
         ui_state::set_cookie(&context.ui_cookie(), "tabs", &view.tabs_state)
     };
-    let switcher = notes_switcher(context, params);
-    let last_cookie = project_switch::last_cookie(context, switcher.as_ref());
-    let mut response = notes_page_response(context, headers, body, switcher);
-    project_switch::stamp(&mut response, last_cookie);
+    let mut response = notes_page_response(context, headers, body);
     // A close request is spent once answered: the address bar drops `close`,
     // so a reload never closes the tab again.
     if !field(params, "close").is_empty() && is_partial(headers) {
         let url = notes_href(
-            field(params, "project").trim(),
             Some(field(params, "path")).filter(|path| !path.is_empty()),
             None,
         );
@@ -1263,12 +1199,11 @@ fn notes_response(
 /// bar already names (replace) rather than a new place (push). `None` for an
 /// answer that draws no note and no graph, such as an unknown path.
 fn address_for(headers: &HeaderMap, view: &NotesView) -> Option<(String, bool)> {
-    let project = view.active_project.trim();
     let url = if view.graph.is_some() {
-        graph_href(project)
+        graph_href()
     } else if view.note.is_some() {
         let mode = (view.mode == "read").then_some("read");
-        notes_href(project, view.path.as_deref(), mode)
+        notes_href(view.path.as_deref(), mode)
     } else {
         return None;
     };
@@ -1303,36 +1238,7 @@ fn current_place(url: &str) -> (String, String) {
     (route.to_string(), path)
 }
 
-/// The notes face's switcher. A project change keeps the open note and its
-/// mode (a focus never hides notes), and the graph page stays the graph.
-fn notes_switcher(context: &Context, params: &HashMap<String, String>) -> Option<Switcher> {
-    let graph = field(params, "view") == "graph";
-    let mut hidden = Vec::new();
-    if !graph {
-        let path = field(params, "path").trim();
-        if !path.is_empty() {
-            hidden.push(("path".to_string(), path.to_string()));
-            if field(params, "mode") == "read" {
-                hidden.push(("mode".to_string(), "read".to_string()));
-            }
-        }
-    }
-    let action = if graph { "/notes/graph" } else { "/notes" };
-    project_switch::switcher(
-        context,
-        Face::Notes,
-        field(params, "project").trim(),
-        action,
-        hidden,
-    )
-}
-
-fn notes_page_response(
-    context: &Context,
-    headers: &HeaderMap,
-    body: String,
-    switcher: Option<Switcher>,
-) -> Response {
+fn notes_page_response(context: &Context, headers: &HeaderMap, body: String) -> Response {
     if is_partial(headers) {
         return html_response(body, StatusCode::OK);
     }
@@ -1345,7 +1251,8 @@ fn notes_page_response(
         tokens: context.shows_tokens(),
         people: context.shows_people(),
         ui_cookie: context.ui_cookie(),
-        switcher,
+        switcher: None,
+        notes_face: true,
     })
     .render()
     {
@@ -1358,31 +1265,19 @@ fn notes_page_response(
     }
 }
 
-/// `GET /notes`: the project's notes. One project is open at a time, so a
-/// request that names none (or an unknown one) goes to the remembered project.
+/// `GET /notes`: the whole vault. Notes carries no project (TAN-942): a stray
+/// `project` value is ignored, never an error and never a redirect.
 pub(super) async fn notes_page(
     context: Context,
     Query(params): Query<HashMap<String, String>>,
     headers: HeaderMap,
 ) -> Response {
-    let mut params = params;
-    match project_switch::resolve(&context, &headers, field(&params, "project").trim()) {
-        project_switch::Resolved::Fallback(project) => {
-            let rest: Vec<(String, String)> = params.into_iter().collect();
-            return project_switch::redirect("/notes", &project, &rest);
-        }
-        project_switch::Resolved::Known(project) => {
-            params.insert("project".to_string(), project);
-        }
-        project_switch::Resolved::NoProjects => {}
-    }
     let only_project = params
         .keys()
         .all(|key| key == "project" || key == "show_all");
     if only_project
         && let Some(path) = last_open_note(&context, &headers)
-        && let Ok(location) =
-            HeaderValue::from_str(&notes_href(field(&params, "project"), Some(&path), None))
+        && let Ok(location) = HeaderValue::from_str(&notes_href(Some(&path), None))
     {
         let mut response = StatusCode::SEE_OTHER.into_response();
         response.headers_mut().insert(header::LOCATION, location);
@@ -1640,22 +1535,6 @@ fn utc_today() -> String {
     format!("{year:04}-{month:02}-{day:02}")
 }
 
-/// The first line of a new daily note: `About: [[project:<name>]]` for a project
-/// the board holds, spelled as the board spells it. `None` with no focus, an
-/// unknown project, or a name that could not sit inside a link.
-fn about_line(context: &Context, focus: &str) -> Option<String> {
-    let focus = focus.trim();
-    if focus.is_empty() {
-        return None;
-    }
-    let names = crate::rpc::vault::try_names(&context.board()).ok()?;
-    let name = &names.project(focus)?.name;
-    if name.contains(['[', ']', '|', '#', '\n']) {
-        return None;
-    }
-    Some(format!("About: [[project:{name}]]\n"))
-}
-
 /// The daily note: today's page under `daily/`, created on first use and opened
 /// on every use after. The browser names its own local date.
 pub(super) async fn note_daily(
@@ -1676,16 +1555,7 @@ pub(super) async fn note_daily(
     let vault = context.notes();
     // An existing page is the common case and not an error: open it.
     let opened = match vault.create(&path) {
-        Ok(read) => {
-            // A new page under a focused project starts with its About line;
-            // an existing page is never touched.
-            if let Some(line) = about_line(&context, field(&params, "project"))
-                && let Err(error) = vault.write(&read.value, &line, None)
-            {
-                tracing::warn!(error = ?error, "the daily note's About line was not written");
-            }
-            read.value
-        }
+        Ok(read) => read.value,
         // The vault's own spelling of the page that is already there.
         Err(crate::domain::DomainError::NoteAlreadyExists(taken)) => taken,
         // Any other failure (a lock timeout, an I/O error) is shown as itself.
@@ -1759,7 +1629,6 @@ pub(super) async fn note_rename(
             // the final one, so a reload after a rename lands on the note.
             if followed {
                 let url = notes_href(
-                    field(&params, "project"),
                     Some(field(&params, "path")),
                     Some(field(&params, "mode")).filter(|mode| !mode.is_empty()),
                 );

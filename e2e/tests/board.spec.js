@@ -235,7 +235,7 @@ test.describe('Tandem serve browser suite', () => {
     }
   });
 
-  test('8. the project switcher opens one project at a time, keeps it across Board and Notes, and a bare visit reopens it', async ({ page }, testInfo) => {
+  test('8. the project switcher is the Board\'s alone: Notes draws none, and Board, Notes, Board keeps the remembered project', async ({ page }, testInfo) => {
     const srv = await startServer();
     try {
       srv.cli(['project', 'add', '--name', 'Other project with a long name that has to truncate']);
@@ -245,31 +245,49 @@ test.describe('Tandem serve browser suite', () => {
       // A bare visit lands on the first project's board.
       await page.goto(`${srv.baseURL}/`);
       await expect(page).toHaveURL(/\/board\?project=Tandem$/);
-      const switcher = page.locator('.project-switch__select');
+      // The picker hides the native select and draws a ghost trigger.
+      const switcher = page.locator('select.project-switch__select');
+      const trigger = page.locator('.project-switch .picker__trigger');
       await expect(switcher).toHaveValue('Tandem');
+      await expect(trigger).toHaveText('Tandem');
       await expect(page.locator('.ticket-card', { hasText: 'First card' })).toBeVisible();
       await expect(page.locator('.ticket-card', { hasText: 'Other card' })).toHaveCount(0);
 
-      // Changing the select reloads the same face for the other project.
-      await switcher.selectOption(other);
+      // Picking in the popover reloads the board for the other project.
+      await trigger.click();
+      await page.locator('.project-switch .picker__option', { hasText: 'Other project' }).click();
       await expect(page).toHaveURL(/\/board\?project=Other/);
       await expect(page.locator('.ticket-card', { hasText: 'Other card' })).toBeVisible();
       await expect(page.locator('.ticket-card', { hasText: 'First card' })).toHaveCount(0);
       await expect(page.locator('.shell__tab[aria-current="page"]')).toHaveText('Board');
+      await expect(switcher).toHaveValue(other);
+      await expect(trigger).toHaveText(other);
+      // The long name is cut with an ellipsis, not grown.
+      expect(await page.locator('.project-switch .picker__text').evaluate((n) => n.scrollWidth > n.clientWidth)).toBe(true);
 
-      // Board and Notes keep the project in both directions.
+      // Notes carries no project: a plain address, no switcher, the Notes tab current.
       await page.locator('.shell__tab', { hasText: 'Notes' }).click();
-      await expect(page).toHaveURL(/\/notes\?project=Other/);
-      await expect(page.locator('.project-switch__select')).toHaveValue(other);
+      await expect(page).toHaveURL(/\/notes(\?path=[^&]*)?$/);
+      await expect(page.locator('[data-daily]')).toBeVisible();
+      await expect(page.locator('.project-switch')).toHaveCount(0);
       await expect(page.locator('.shell__tab[aria-current="page"]')).toHaveText('Notes');
       await expect(page.locator('.focus')).toHaveCount(0);
+
+      // The graph draws none either, and a stray `?project=` is ignored.
+      await page.goto(`${srv.baseURL}/notes/graph?project=Tandem`);
+      await expect(page.locator('.project-switch')).toHaveCount(0);
+      await expect(page.locator('[data-graph-svg]')).toBeVisible();
+
+      // Board again: the remembered project is as it was left.
       await page.locator('.shell__tab', { hasText: 'Board' }).click();
       await expect(page).toHaveURL(/\/board\?project=Other/);
+      await expect(page.locator('select.project-switch__select')).toHaveValue(other);
 
-      // Back on Notes, then a fresh visit to `/` reopens the last project and face.
-      await page.locator('.shell__tab', { hasText: 'Notes' }).click();
+      // A fresh visit to `/` reopens the board's remembered project, even
+      // after a Notes visit.
+      await page.goto(`${srv.baseURL}/notes`);
       await page.goto(`${srv.baseURL}/`);
-      await expect(page).toHaveURL(/\/notes\?project=Other/);
+      await expect(page).toHaveURL(/\/board\?project=Other/);
 
       await testInfo.attach('end-state', {
         body: await page.screenshot({ fullPage: true }),
@@ -499,7 +517,79 @@ test.describe('Tandem serve browser suite', () => {
     }
   });
 
-  test('15. an empty editor shows one faint hint on focus, the caret sits before it, and the hint is never selected or copied', async ({ page }, testInfo) => {
+  test('15. Today\'s note opens the same empty daily page whichever project the board holds, and a second press reopens it unchanged', async ({ page }, testInfo) => {
+    const srv = await startServer();
+    try {
+      srv.cli(['project', 'add', '--name', 'Second']);
+      const fs = require('node:fs');
+      const openPath = () => new URL(page.url()).searchParams.get('path');
+
+      await page.goto(`${srv.baseURL}/board?project=Tandem`);
+      await page.locator('.shell__tab', { hasText: 'Notes' }).click();
+      await expect(page.locator('[data-daily]')).toBeVisible();
+      await page.locator('[data-daily] button[type="submit"]').click();
+      await expect.poll(openPath).toMatch(/^daily\/\d{4}-\d{2}-\d{2}\.md$/);
+      const today = openPath();
+      const file = require('node:path').join(srv.home, 'notes', today);
+      expect(fs.readFileSync(file, 'utf8')).toBe('');
+      await expect(page.locator('.banner:visible')).toHaveCount(0);
+
+      // Change the project on the Board, come back, press again: same page, unchanged.
+      await page.goto(`${srv.baseURL}/board?project=Second`);
+      await page.locator('.shell__tab', { hasText: 'Notes' }).click();
+      await page.locator('[data-daily] button[type="submit"]').click();
+      await expect.poll(openPath).toBe(today);
+      expect(fs.readFileSync(file, 'utf8')).toBe('');
+      await expect(page.locator('.project-switch')).toHaveCount(0);
+
+      await testInfo.attach('end-state', {
+        body: await page.screenshot({ fullPage: true }),
+        contentType: 'image/png',
+      });
+    } finally {
+      await srv.stop();
+    }
+  });
+
+  test('16. an owner link signs the browser in once: Sign in as owner lands on the board with no fragment, and the same link shows the expired message', async ({ page, browserName }, testInfo) => {
+    // Playwright's WebKit build drops a `Secure` cookie over plain http, even at
+    // localhost; the page then shows the cookie-not-kept warning instead.
+    test.skip(browserName === 'webkit', 'WebKit on Linux does not keep a Secure cookie over http://localhost');
+    const srv = await startServer({ token: true });
+    try {
+      const link = srv.ownerLink();
+      await page.goto(link);
+      await expect(page.getByRole('heading', { name: 'Sign in to Tandem' })).toBeVisible();
+      const submit = page.getByRole('button', { name: 'Sign in as owner' });
+      await expect(submit).toBeEnabled();
+      await expect.poll(() => new URL(page.url()).hash).toBe('');
+
+      await submit.click();
+      await expect(page).toHaveURL(/\/board/);
+      await expect(page.locator('.board__column[data-status="backlog"] .ticket-card')).toContainText('First card');
+      await expect.poll(() => new URL(page.url()).hash).toBe('');
+
+      // A second browser with the same link finds it spent.
+      const other = await page.context().browser().newContext();
+      const second = await other.newPage();
+      await second.goto(link);
+      await second.getByRole('button', { name: 'Sign in as owner' }).click();
+      await expect(second.getByRole('alert')).toContainText('already used or has expired');
+      await expect(second.getByRole('button', { name: 'Sign in as owner' })).toBeDisabled();
+      await second.goto(`${srv.baseURL}/board`);
+      await expect(second).toHaveURL(/\/login/);
+      await other.close();
+
+      await testInfo.attach('end-state', {
+        body: await page.screenshot({ fullPage: true }),
+        contentType: 'image/png',
+      });
+    } finally {
+      await srv.stop();
+    }
+  });
+
+  test('17. an empty editor shows one faint hint on focus, the caret sits before it, and the hint is never selected or copied', async ({ page }, testInfo) => {
     const srv = await startServer();
     try {
       const before = (el, prop) => el.evaluate((node, p) => getComputedStyle(node, '::before')[p], prop);

@@ -1279,7 +1279,7 @@ fn serve_start_migrates_an_older_home_before_the_first_request() {
         .output()
         .expect("doctor runs");
     let report = String::from_utf8_lossy(&output.stdout);
-    assert!(report.contains("store schema v16"), "{report}");
+    assert!(report.contains("store schema v17"), "{report}");
     assert!(
         home.join("tandem.db.bak").exists(),
         "the pre-image is rolled"
@@ -1306,7 +1306,7 @@ fn serve_migrates_before_it_prints_listening() {
         .output()
         .expect("doctor runs");
     let report = String::from_utf8_lossy(&output.stdout);
-    assert!(report.contains("store schema v16"), "{report}");
+    assert!(report.contains("store schema v17"), "{report}");
 }
 
 #[test]

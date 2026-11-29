@@ -216,6 +216,12 @@ fn call_for(command: &Command) -> Result<(String, Map<String, Value>), Failure> 
                 "tandem serve: this verb has no remote form; it runs here.",
             ));
         }
+        Command::OwnerLink(_) => {
+            return Err(Failure::message(
+                "tandem owner-link: this verb has no remote form; it opens a home on this machine. \
+                 Unset TANDEM_SERVER, or run it on the machine that holds the home.",
+            ));
+        }
         Command::Export(_) | Command::Import(_) => {
             // Neither verb is an MCP tool: both open the home's files.
             let name = if matches!(command, Command::Export(_)) {
