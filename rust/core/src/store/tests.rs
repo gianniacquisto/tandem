@@ -489,6 +489,7 @@ mod schema {
                 "member_signin_keys",
                 "member_tokens",
                 "members",
+                "owner_links",
                 "projects",
                 "schema_migrations",
                 "store_meta",
@@ -1417,7 +1418,7 @@ mod schema {
         probe(&sandbox.store(), &Actor::Human, "migrates");
         let connection = sandbox.connection();
         assert_eq!(version(&connection).unwrap(), Some(CURRENT_VERSION));
-        assert_eq!(CURRENT_VERSION, 16);
+        assert_eq!(CURRENT_VERSION, 17);
         assert!(!has_column(&connection, "labels", "key").unwrap());
         assert!(!has_column(&connection, "labels", "last_number").unwrap());
         assert!(has_column(&connection, "projects", "key").unwrap());
@@ -3291,7 +3292,7 @@ mod members {
         let connection = sandbox.connection();
         assert_eq!(MEMBERS_VERSION, 14);
         assert_eq!(version(&connection).unwrap(), Some(CURRENT_VERSION));
-        assert_eq!(CURRENT_VERSION, 16);
+        assert_eq!(CURRENT_VERSION, 17);
         for table in ["members", "member_tokens", "member_signin_keys"] {
             assert!(has_table(&connection, table).unwrap(), "{table}");
         }
@@ -4179,7 +4180,7 @@ mod access {
         let connection = sandbox.connection();
         assert_eq!(ACCESS_RECORD_VERSION, 15);
         assert_eq!(version(&connection).unwrap(), Some(CURRENT_VERSION));
-        assert_eq!(CURRENT_VERSION, 16);
+        assert_eq!(CURRENT_VERSION, 17);
         assert!(has_table(&connection, "access_record").unwrap());
         assert_eq!(
             count(&sandbox, "SELECT COUNT(*) FROM access_record"),
@@ -4219,5 +4220,159 @@ mod access {
             ["member-added", "export"],
             "who exported and when travels with a move"
         );
+    }
+}
+
+// MARK: - The owner link (TAN-905, schema v17)
+
+mod owner_links {
+    use std::sync::{Arc, Barrier};
+    use std::thread;
+
+    use super::super::schema::{MIGRATIONS, has_table, migrate_with, version};
+    use super::*;
+    use crate::store::export::EMPTIED_TABLES;
+
+    const NOW: i64 = 1_800_000_000;
+
+    fn count(sandbox: &Sandbox, sql: &str) -> i64 {
+        sandbox
+            .connection()
+            .query_row(sql, [], |row| row.get(0))
+            .unwrap()
+    }
+
+    #[test]
+    fn the_migration_from_v16_creates_the_table() {
+        let sandbox = Sandbox::new("owner-link-migration");
+        fs::create_dir_all(sandbox.home_path()).unwrap();
+        let connection = Connection::open(sandbox.database()).unwrap();
+        migrate_with(&connection, &MIGRATIONS[..16], &Actor::Human).expect("v16 applies");
+        assert!(!has_table(&connection, "owner_links").unwrap());
+        drop(connection);
+
+        probe(&sandbox.store(), &Actor::Human, "migrates");
+
+        let connection = sandbox.connection();
+        assert_eq!(version(&connection).unwrap(), Some(17));
+        assert!(has_table(&connection, "owner_links").unwrap());
+    }
+
+    #[test]
+    fn issue_stores_a_digest_never_the_code_and_a_new_link_cancels_the_old() {
+        let sandbox = Sandbox::new("owner-link-issue");
+        let store = sandbox.store();
+        probe(&store, &Actor::Human, "first");
+        let revision = store.revision().unwrap();
+
+        let first = store.owner_link_issue(NOW).unwrap();
+        assert!(owner_link_shape(&first));
+        let stored: (String, i64) = sandbox
+            .connection()
+            .query_row("SELECT digest, expires_at FROM owner_links", [], |row| {
+                Ok((row.get(0)?, row.get(1)?))
+            })
+            .unwrap();
+        assert_ne!(stored.0, first);
+        assert_eq!(stored.0, credential_digest(&first));
+        assert_eq!(stored.1, NOW + 600);
+        assert_eq!(
+            store.revision().unwrap(),
+            revision,
+            "no board revision moves"
+        );
+
+        let second = store.owner_link_issue(NOW + 1).unwrap();
+        assert_ne!(first, second);
+        assert_eq!(count(&sandbox, "SELECT COUNT(*) FROM owner_links"), 1);
+        assert!(!store.owner_link_take(&first, NOW + 2).unwrap());
+        assert!(store.owner_link_take(&second, NOW + 2).unwrap());
+    }
+
+    #[test]
+    fn a_code_works_once_and_not_after_it_expires_or_in_the_wrong_shape() {
+        let sandbox = Sandbox::new("owner-link-take");
+        let store = sandbox.store();
+        probe(&store, &Actor::Human, "first");
+
+        let code = store.owner_link_issue(NOW).unwrap();
+        assert!(!store.owner_link_take("short", NOW).unwrap());
+        assert!(!store.owner_link_take(&"!".repeat(43), NOW).unwrap());
+        assert!(store.owner_link_take(&code, NOW + 599).unwrap());
+        assert!(!store.owner_link_take(&code, NOW + 600).unwrap(), "used");
+
+        let late = store.owner_link_issue(NOW).unwrap();
+        assert!(!store.owner_link_take(&late, NOW + 600).unwrap(), "expired");
+        assert_eq!(count(&sandbox, "SELECT COUNT(*) FROM owner_links"), 0);
+    }
+
+    #[test]
+    fn two_concurrent_takers_have_one_winner() {
+        let sandbox = Sandbox::new("owner-link-race");
+        let store = sandbox.store();
+        probe(&store, &Actor::Human, "first");
+        let code = store.owner_link_issue(NOW).unwrap();
+
+        let barrier = Arc::new(Barrier::new(2));
+        let takers: Vec<_> = (0..2)
+            .map(|_| {
+                let store = store.clone();
+                let code = code.clone();
+                let barrier = barrier.clone();
+                thread::spawn(move || {
+                    barrier.wait();
+                    store.owner_link_take(&code, NOW + 1).unwrap()
+                })
+            })
+            .collect();
+        let wins = takers
+            .into_iter()
+            .map(|taker| taker.join().unwrap())
+            .filter(|won| *won)
+            .count();
+        assert_eq!(wins, 1);
+    }
+
+    #[test]
+    fn the_access_record_holds_issued_and_used_with_no_code_or_digest() {
+        let sandbox = Sandbox::new("owner-link-record");
+        let store = sandbox.store();
+        probe(&store, &Actor::Human, "first");
+        let code = store.owner_link_issue(NOW).unwrap();
+        assert!(store.owner_link_take(&code, NOW + 5).unwrap());
+        assert!(!store.owner_link_take(&code, NOW + 6).unwrap());
+
+        let rows = store.access_record().unwrap();
+        assert_eq!(rows.len(), 2, "a refused take writes no row");
+        assert_eq!(rows[0].event, "owner link issued");
+        assert_eq!(rows[0].door.as_deref(), Some("cli"));
+        assert_eq!(rows[1].event, "owner link used");
+        for row in &rows {
+            assert_eq!(row.actor, "owner");
+            assert_eq!(row.credential, "owner");
+            assert!(row.target.is_none() && row.detail.is_none());
+            let shown = format!("{row:?}");
+            assert!(!shown.contains(&code));
+            assert!(!shown.contains(&credential_digest(&code)));
+        }
+    }
+
+    #[test]
+    fn the_export_empties_the_table() {
+        assert!(EMPTIED_TABLES.contains(&"owner_links"));
+        let sandbox = Sandbox::new("owner-link-export");
+        let store = sandbox.store();
+        probe(&store, &Actor::Human, "first");
+        let code = store.owner_link_issue(NOW).unwrap();
+        let copy = store.export_copy().expect("the copy is taken");
+        let bytes = fs::read(copy.path()).unwrap();
+        let connection =
+            Connection::open_with_flags(copy.path(), OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
+        let rows: i64 = connection
+            .query_row("SELECT COUNT(*) FROM owner_links", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(rows, 0);
+        let digest = credential_digest(&code);
+        assert!(!bytes.windows(digest.len()).any(|w| w == digest.as_bytes()));
     }
 }

@@ -31,7 +31,7 @@ use super::{Actor, Result, StoreError, now, translate};
 
 /// The version this build writes and reads. Always the last version applied, so
 /// the constant is the migration count.
-pub const CURRENT_VERSION: i64 = 16;
+pub const CURRENT_VERSION: i64 = 17;
 
 /// One migration: its version, a name for the error text, and its DDL.
 pub(crate) struct Migration {
@@ -122,6 +122,11 @@ pub(crate) const MIGRATIONS: &[Migration] = &[
         version: PROJECT_KEYS_VERSION,
         name: "one prefix per project",
         apply: version_sixteen,
+    },
+    Migration {
+        version: OWNER_LINKS_VERSION,
+        name: "the owner link",
+        apply: version_seventeen,
     },
 ];
 
@@ -641,6 +646,14 @@ pub(crate) const PROJECT_KEYS_VERSION: i64 = 16;
 /// and `last_number`. The arithmetic lives in [`super::rekey`].
 fn version_sixteen(connection: &Connection) -> rusqlite::Result<()> {
     super::rekey::migrate(connection)
+}
+
+/// The version that adds the one-time owner link (TAN-905, ADR 0058).
+pub(crate) const OWNER_LINKS_VERSION: i64 = 17;
+
+/// Version 17: the `owner_links` table, one digest and an expiry per live link.
+fn version_seventeen(connection: &Connection) -> rusqlite::Result<()> {
+    connection.execute_batch(super::owner_links::VERSION_SEVENTEEN)
 }
 
 fn version_seven(connection: &Connection) -> rusqlite::Result<()> {

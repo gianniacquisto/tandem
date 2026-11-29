@@ -283,6 +283,24 @@ tandem-cli import <path|-> [--max-bytes <n>]
 
 The archive is not encrypted and carries no sign-in session and no token. The board offers the same archive as a download (Export workspace in the menu, or `GET /export`). See [moving and restoring a home](store.md#moving-and-restoring-a-home).
 
+## owner-link
+
+For the person who runs the server, not for agents: no MCP tool and no remote form.
+
+```
+tandem-cli owner-link [--origin <url>]
+```
+
+Run it on the machine that holds the home. It mints a one-time link that signs one browser in as the workspace owner, the same session the owner token opens, and prints it on stdout:
+
+```
+<origin>/login/owner#<code>
+```
+
+The origin is `--origin`, else `TANDEM_PUBLIC_ORIGIN`, else the bare path `/login/owner#<code>` with a stderr line saying to put the board's https address in front. A second stderr line says the link works once and expires in 10 minutes. A new link cancels the one before it, so one is live at a time. It exits 0, or 1 when the store cannot be written, and it refuses by name when `TANDEM_SERVER` is set, like `export`. It opens the home directly and runs beside a live `tandem serve`.
+
+The code is in the URL fragment, which a browser never sends, so it reaches no proxy or server log; the page's button posts it. Only a token-mode `tandem serve` answers `/login/owner`. The store keeps the code's SHA-256 digest only, and the access record shows `owner link issued` and `owner link used`, with no code. See [ADR 0058](adr/0058-single-sign-on-and-the-owner-link.md) and [self-hosting](self-hosting.md#recovery).
+
 ## serve
 
 Starts the board and the MCP endpoint. Its flags, environment variables and start-up checks are in [configuration](configuration.md#tandem-serve).
@@ -304,7 +322,7 @@ tandem-cli ticket list --status ready
 - `TANDEM_TOKEN` is sent as `Authorization: Bearer`. The CLI refuses to send it over plain `http://` to a host that is not loopback, and never prints it.
 - `TANDEM_AGENT` is sent as the `X-Tandem-Agent` header, so writes record the same actor as a local run.
 - `--home` is ignored: the server's home is the one used.
-- `serve`, `export`, `import`, `note rename` and `note stats` have no remote form and refuse, naming themselves.
+- `serve`, `export`, `import`, `owner-link`, `note rename` and `note stats` have no remote form and refuse, naming themselves.
 
 ## Background
 

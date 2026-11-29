@@ -4498,6 +4498,22 @@ a.menu__option {
   background: var(--accent-deep);
 }
 
+.login__lede {
+  margin: 0 0 var(--space-label);
+  color: var(--ink-dim);
+  font-size: 14px;
+}
+
+.login__submit:disabled {
+  background: var(--line);
+  color: var(--ink-dim);
+  cursor: default;
+}
+
+.login__error code {
+  font-family: var(--font-mono);
+}
+
 .login__notice {
   margin: 0 0 var(--space-label);
 }

@@ -6567,6 +6567,8 @@ const ROUTE_TABLE: &[(&str, &str, &str)] = &[
     ("GET", "/health", "/health"),
     ("GET", "/login", "/login"),
     ("POST", "/login", "/login"),
+    ("GET", "/login/owner", "/login/owner"),
+    ("POST", "/login/owner", "/login/owner"),
     ("POST", "/logout", "/logout"),
     ("POST", "/mcp", "/mcp"),
     ("GET", "/static/{*path}", "/static/tandem.css"),
@@ -6993,7 +6995,7 @@ async fn the_owner_token_keeps_the_header_behaviour_and_every_route_it_reached_b
     // Every route the owner reached before is still reachable: none answers it
     // 401 or 403.
     for (method, _, uri) in ROUTE_TABLE {
-        if matches!(*uri, "/login" | "/logout") && *method == "POST" {
+        if matches!(*uri, "/login" | "/login/owner" | "/logout") && *method == "POST" {
             continue;
         }
         // The owner holds no personal tokens: its tokens writes are refused
@@ -11876,4 +11878,167 @@ async fn with_no_projects_the_board_draws_a_disabled_switcher_and_notes_draws_no
     let (status, _, page) = get_once(&app, "/notes").await;
     assert_eq!(status, StatusCode::OK, "{page}");
     assert!(!page.contains("project-switch"), "notes draws none: {page}");
+}
+
+// MARK: - The owner link (TAN-905, ADR 0058)
+
+fn owner_body(code: &str) -> String {
+    serde_urlencoded::to_string([("code", code)]).expect("the form encodes")
+}
+
+async fn spend_owner_link(app: &Router, code: &str) -> (StatusCode, HeaderMap, String) {
+    send(
+        app,
+        remote_form("/login/owner", &owner_body(code), Some(REMOTE_ORIGIN), None),
+    )
+    .await
+}
+
+#[tokio::test]
+async fn the_owner_link_page_is_public_never_cached_and_consumes_nothing() {
+    let _serial = ONE_AT_A_TIME.lock().await;
+    let sandbox = Sandbox::new("owner-link-page");
+    let store = sandbox.store();
+    let app = remote_app(store.clone(), TOKEN);
+    let code = store.owner_link_issue(crate::store::unix_now()).unwrap();
+
+    let (status, headers, body) = send(&app, remote_get("/login/owner", None)).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(headers[header::CACHE_CONTROL], "no-store");
+    assert!(body.contains("Sign in as owner"), "{body}");
+    assert!(
+        body.contains("It works once and expires 10 minutes"),
+        "{body}"
+    );
+    assert!(body.contains("owner-link.js"), "{body}");
+    assert_eq!(
+        headers[header::REFERRER_POLICY],
+        "same-origin",
+        "a no-referrer policy would make the form post carry Origin: null"
+    );
+    assert!(!body.contains("name=\"referrer\""), "{body}");
+    assert!(body.contains("disabled"), "no code, no button: {body}");
+    assert!(!body.contains(&code));
+
+    // A GET (a prefetcher) never spends the code.
+    let (status, _, _) = spend_owner_link(&app, &code).await;
+    assert_eq!(status, StatusCode::SEE_OTHER);
+}
+
+#[tokio::test]
+async fn an_owner_link_signs_in_as_the_owner_once() {
+    let _serial = ONE_AT_A_TIME.lock().await;
+    let sandbox = Sandbox::new("owner-link-once");
+    let store = sandbox.store();
+    let app = remote_app(store.clone(), TOKEN);
+    let code = store.owner_link_issue(crate::store::unix_now()).unwrap();
+
+    let (status, headers, _) = spend_owner_link(&app, &code).await;
+    assert_eq!(status, StatusCode::SEE_OTHER);
+    assert_eq!(headers[header::CACHE_CONTROL], "no-store");
+    let cookie = session_cookie_pair(&headers).expect("a taken code sets the cookie");
+    let (status, _, body) = send(&app, remote_get("/board", Some(&cookie))).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(body.contains("Sign out"), "{body}");
+    let (status, _, _) = send(&app, remote_get("/people", Some(&cookie))).await;
+    assert_ne!(
+        status,
+        StatusCode::FORBIDDEN,
+        "an owner session, not a member"
+    );
+
+    let (status, headers, body) = spend_owner_link(&app, &code).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    assert!(session_cookie_pair(&headers).is_none());
+    assert!(body.contains("already used or has expired"), "{body}");
+    assert!(body.contains("tandem-cli owner-link"), "{body}");
+    assert!(!body.contains(&code), "the attempt is not echoed");
+}
+
+#[tokio::test]
+async fn an_expired_wrong_shaped_or_replaced_owner_link_is_refused_with_no_cookie() {
+    let _serial = ONE_AT_A_TIME.lock().await;
+    let sandbox = Sandbox::new("owner-link-refused");
+    let store = sandbox.store();
+    let app = remote_app(store.clone(), TOKEN);
+    let now = crate::store::unix_now();
+
+    let expired = store.owner_link_issue(now - 601).unwrap();
+    let (status, headers, _) = spend_owner_link(&app, &expired).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    assert!(session_cookie_pair(&headers).is_none());
+
+    for wrong in ["", "short", &"!".repeat(43), TOKEN] {
+        let (status, headers, _) = spend_owner_link(&app, wrong).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED, "{wrong:?}");
+        assert!(session_cookie_pair(&headers).is_none());
+    }
+
+    let first = store.owner_link_issue(now).unwrap();
+    let second = store.owner_link_issue(now).unwrap();
+    let (status, _, _) = spend_owner_link(&app, &first).await;
+    assert_eq!(
+        status,
+        StatusCode::UNAUTHORIZED,
+        "a new link cancels the old"
+    );
+    let (status, _, _) = spend_owner_link(&app, &second).await;
+    assert_eq!(status, StatusCode::SEE_OTHER);
+}
+
+#[tokio::test]
+async fn an_owner_link_post_from_another_origin_is_refused_and_spends_nothing() {
+    let _serial = ONE_AT_A_TIME.lock().await;
+    let sandbox = Sandbox::new("owner-link-origin");
+    let store = sandbox.store();
+    let app = remote_app(store.clone(), TOKEN);
+    let code = store.owner_link_issue(crate::store::unix_now()).unwrap();
+
+    for origin in [None, Some("https://evil.example"), Some("null")] {
+        let (status, headers, _) = send(
+            &app,
+            remote_form("/login/owner", &owner_body(&code), origin, None),
+        )
+        .await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "origin {origin:?}");
+        assert!(session_cookie_pair(&headers).is_none());
+    }
+    let (status, _, _) = spend_owner_link(&app, &code).await;
+    assert_eq!(
+        status,
+        StatusCode::SEE_OTHER,
+        "the refused posts left it live"
+    );
+}
+
+#[tokio::test]
+async fn the_owner_link_routes_do_not_exist_off_token_mode() {
+    let _serial = ONE_AT_A_TIME.lock().await;
+    let sandbox = Sandbox::new("owner-link-modes");
+    let open = router(SessionContext {
+        access: Access::open(7700),
+        ..context(sandbox.store())
+    });
+    let loopback = router(context(sandbox.store()));
+    for app in [&open, &loopback] {
+        let host = if std::ptr::eq(app, &open) {
+            REMOTE_HOST
+        } else {
+            "127.0.0.1:7700"
+        };
+        let page = Request::builder()
+            .uri("/login/owner")
+            .header(header::HOST, host)
+            .body(Body::empty())
+            .expect("the request builds");
+        assert_eq!(send(app, page).await.0, StatusCode::NOT_FOUND);
+        let post = Request::builder()
+            .method("POST")
+            .uri("/login/owner")
+            .header(header::HOST, host)
+            .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+            .body(Body::from(owner_body(&"a".repeat(43))))
+            .expect("the request builds");
+        assert_eq!(send(app, post).await.0, StatusCode::NOT_FOUND);
+    }
 }

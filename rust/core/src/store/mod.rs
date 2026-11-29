@@ -40,6 +40,7 @@ mod diagnostics;
 mod export;
 mod home;
 mod members;
+mod owner_links;
 pub(crate) mod private;
 mod rekey;
 // Reachable from the schema suite, which builds a v2 home to prove a read of
@@ -77,6 +78,7 @@ pub use members::{
     TokenInfo, credential_digest, credential_kind, credentials_changed, member_name_rule,
     token_label_rule,
 };
+pub use owner_links::{OWNER_LINK_SECONDS, owner_link_shape};
 pub use schema::CURRENT_VERSION;
 pub use write::{NewComment, NewDependency, NewLabel, NewProject, NewTicket, Write};
 

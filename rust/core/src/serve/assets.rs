@@ -66,6 +66,11 @@ static ASSETS: LazyLock<Vec<Asset>> = LazyLock::new(|| {
             include_bytes!("static/graph.js").as_slice(),
         ),
         (
+            "owner-link.js",
+            "text/javascript; charset=utf-8",
+            include_bytes!("static/owner-link.js").as_slice(),
+        ),
+        (
             "icon.svg",
             "image/svg+xml",
             include_bytes!("static/icon.svg").as_slice(),
@@ -102,6 +107,7 @@ pub(super) struct Urls {
     pub(super) theme: String,
     pub(super) tandem: String,
     pub(super) graph: String,
+    pub(super) owner_link: String,
     pub(super) icon: String,
 }
 
@@ -118,6 +124,7 @@ pub(super) fn urls() -> Urls {
         theme: url("theme.js"),
         tandem: url("tandem.js"),
         graph: url("graph.js"),
+        owner_link: url("owner-link.js"),
         icon: url("icon.svg"),
     }
 }

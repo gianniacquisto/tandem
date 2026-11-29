@@ -550,4 +550,39 @@ test.describe('Tandem serve browser suite', () => {
       await srv.stop();
     }
   });
+
+  test('16. an owner link signs the browser in once: Sign in as owner lands on the board with no fragment, and the same link shows the expired message', async ({ page }, testInfo) => {
+    const srv = await startServer({ token: true });
+    try {
+      const link = srv.ownerLink();
+      await page.goto(link);
+      await expect(page.getByRole('heading', { name: 'Sign in to Tandem' })).toBeVisible();
+      const submit = page.getByRole('button', { name: 'Sign in as owner' });
+      await expect(submit).toBeEnabled();
+      await expect.poll(() => new URL(page.url()).hash).toBe('');
+
+      await submit.click();
+      await expect(page).toHaveURL(`${srv.baseURL}/`);
+      await expect(page.locator('.board__column[data-status="backlog"] .ticket-card')).toContainText('First card');
+      await expect.poll(() => new URL(page.url()).hash).toBe('');
+
+      // A second browser with the same link finds it spent.
+      const other = await page.context().browser().newContext();
+      const second = await other.newPage();
+      await second.goto(link);
+      await second.getByRole('button', { name: 'Sign in as owner' }).click();
+      await expect(second.getByRole('alert')).toContainText('already used or has expired');
+      await expect(second.getByRole('button', { name: 'Sign in as owner' })).toBeDisabled();
+      await second.goto(`${srv.baseURL}/board`);
+      await expect(second).toHaveURL(/\/login/);
+      await other.close();
+
+      await testInfo.attach('end-state', {
+        body: await page.screenshot({ fullPage: true }),
+        contentType: 'image/png',
+      });
+    } finally {
+      await srv.stop();
+    }
+  });
 });
