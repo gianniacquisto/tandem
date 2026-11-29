@@ -260,7 +260,7 @@ test.describe('Tandem serve browser suite', () => {
       // Notes carries no project: a plain address, no switcher, the Notes tab current.
       await page.locator('.shell__tab', { hasText: 'Notes' }).click();
       await expect(page).toHaveURL(/\/notes(\?path=[^&]*)?$/);
-      await expect(page.locator('[data-live]')).toBeVisible();
+      await expect(page.locator('[data-daily]')).toBeVisible();
       await expect(page.locator('.project-switch')).toHaveCount(0);
       await expect(page.locator('.shell__tab[aria-current="page"]')).toHaveText('Notes');
       await expect(page.locator('.focus')).toHaveCount(0);
@@ -518,7 +518,7 @@ test.describe('Tandem serve browser suite', () => {
 
       await page.goto(`${srv.baseURL}/board?project=Tandem`);
       await page.locator('.shell__tab', { hasText: 'Notes' }).click();
-      await expect(page.locator('[data-live]')).toBeVisible();
+      await expect(page.locator('[data-daily]')).toBeVisible();
       await page.locator('[data-daily] button[type="submit"]').click();
       await expect.poll(openPath).toMatch(/^daily\/\d{4}-\d{2}-\d{2}\.md$/);
       const today = openPath();
