@@ -245,17 +245,25 @@ test.describe('Tandem serve browser suite', () => {
       // A bare visit lands on the first project's board.
       await page.goto(`${srv.baseURL}/`);
       await expect(page).toHaveURL(/\/board\?project=Tandem$/);
-      const switcher = page.locator('.project-switch__select');
+      // The picker hides the native select and draws a ghost trigger.
+      const switcher = page.locator('select.project-switch__select');
+      const trigger = page.locator('.project-switch .picker__trigger');
       await expect(switcher).toHaveValue('Tandem');
+      await expect(trigger).toHaveText('Tandem');
       await expect(page.locator('.ticket-card', { hasText: 'First card' })).toBeVisible();
       await expect(page.locator('.ticket-card', { hasText: 'Other card' })).toHaveCount(0);
 
-      // Changing the select reloads the board for the other project.
-      await switcher.selectOption(other);
+      // Picking in the popover reloads the board for the other project.
+      await trigger.click();
+      await page.locator('.project-switch .picker__option', { hasText: 'Other project' }).click();
       await expect(page).toHaveURL(/\/board\?project=Other/);
       await expect(page.locator('.ticket-card', { hasText: 'Other card' })).toBeVisible();
       await expect(page.locator('.ticket-card', { hasText: 'First card' })).toHaveCount(0);
       await expect(page.locator('.shell__tab[aria-current="page"]')).toHaveText('Board');
+      await expect(switcher).toHaveValue(other);
+      await expect(trigger).toHaveText(other);
+      // The long name is cut with an ellipsis, not grown.
+      expect(await page.locator('.project-switch .picker__text').evaluate((n) => n.scrollWidth > n.clientWidth)).toBe(true);
 
       // Notes carries no project: a plain address, no switcher, the Notes tab current.
       await page.locator('.shell__tab', { hasText: 'Notes' }).click();
@@ -273,7 +281,7 @@ test.describe('Tandem serve browser suite', () => {
       // Board again: the remembered project is as it was left.
       await page.locator('.shell__tab', { hasText: 'Board' }).click();
       await expect(page).toHaveURL(/\/board\?project=Other/);
-      await expect(page.locator('.project-switch__select')).toHaveValue(other);
+      await expect(page.locator('select.project-switch__select')).toHaveValue(other);
 
       // A fresh visit to `/` reopens the board's remembered project, even
       // after a Notes visit.

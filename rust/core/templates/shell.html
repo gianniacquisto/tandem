@@ -25,7 +25,7 @@
           the button below is the way without it, shown when it takes focus. -#}
       <form class="project-switch" method="get" action="{{ sw.action }}" aria-label="Project">
         <span class="project-switch__sep" aria-hidden="true">/</span>
-        <select class="project-switch__select" name="project" aria-label="Project"{% if sw.disabled %} disabled{% endif %}>
+        <select class="project-switch__select" name="project" aria-label="Project" data-picker data-picker-placeholder="Find a project"{% if sw.disabled %} disabled{% endif %}>
           {%- for option in sw.options %}
           <option value="{{ option.value }}"{% if option.selected %} selected{% endif %}{% if option.value.is_empty() && !sw.disabled %} disabled{% endif %}>{{ option.label }}</option>
           {%- endfor %}
