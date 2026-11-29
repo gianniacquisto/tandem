@@ -524,7 +524,7 @@ test.describe('Tandem serve browser suite', () => {
       const today = openPath();
       const file = require('node:path').join(srv.home, 'notes', today);
       expect(fs.readFileSync(file, 'utf8')).toBe('');
-      await expect(page.locator('.shell .banner, .banner--error')).toHaveCount(0);
+      await expect(page.locator('.banner:visible')).toHaveCount(0);
 
       // Change the project on the Board, come back, press again: same page, unchanged.
       await page.goto(`${srv.baseURL}/board?project=Second`);
