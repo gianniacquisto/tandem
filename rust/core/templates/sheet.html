@@ -110,7 +110,7 @@
         <textarea class="sheet__description-field" id="sheet-description-store" data-autosave="description"
                   data-was="{{ description }}" aria-label="Description" rows="6" hidden>
 {{ description }}</textarea>
-        <div class="sheet__description-live" data-live data-live-store="sheet-description-store" data-live-final-newline="none" data-broken-links="{{ broken_links }}" data-placeholder="Add a more detailed description…" aria-label="Description">{% if let Some(html) = description_html %}{{ html }}{% endif %}</div>
+        <div class="sheet__description-live" data-live data-live-store="sheet-description-store" data-live-final-newline="none" data-broken-links="{{ broken_links }}" data-placeholder-unfocused data-placeholder="Add a more detailed description…" aria-label="Description">{% if let Some(html) = description_html %}{{ html }}{% endif %}</div>
         <p class="sheet__field-note" data-field-note="description" hidden></p>
       </section>
 

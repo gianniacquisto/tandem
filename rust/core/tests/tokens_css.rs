@@ -15,7 +15,7 @@ const NOTES: &str = include_str!("../templates/notes.html");
 const MARKDOWN: &str = include_str!("../templates/markdown.html");
 
 /// The eight palettes, in the file's order, keyed by the selector that scopes them.
-const NEUTRAL_LIGHT: [(&str, &str); 34] = [
+const NEUTRAL_LIGHT: [(&str, &str); 35] = [
     ("--paper", "#FFFFFF"),
     ("--parchment", "#F6F5F4"),
     ("--sand", "#EDE9E4"),
@@ -23,6 +23,7 @@ const NEUTRAL_LIGHT: [(&str, &str); 34] = [
     ("--line", "#DDD9D3"),
     ("--ink", "#1A1A1A"),
     ("--ink-dim", "#5D5B54"),
+    ("--ink-hint", "#9E9D98"),
     ("--accent", "#5645D4"),
     ("--accent-deep", "#4534B3"),
     ("--ember", "#9A3D00"),
@@ -52,7 +53,7 @@ const NEUTRAL_LIGHT: [(&str, &str); 34] = [
     ("--tone-sky", "#0075DE"),
 ];
 
-const NEUTRAL_DARK: [(&str, &str); 34] = [
+const NEUTRAL_DARK: [(&str, &str); 35] = [
     ("--paper", "#191918"),
     ("--parchment", "#222120"),
     ("--sand", "#2D2B29"),
@@ -60,6 +61,7 @@ const NEUTRAL_DARK: [(&str, &str); 34] = [
     ("--line", "#3A3835"),
     ("--ink", "#EDEBE6"),
     ("--ink-dim", "#A9A59C"),
+    ("--ink-hint", "#6F6D67"),
     ("--accent", "#A89DF2"),
     ("--accent-deep", "#CFC8FA"),
     ("--ember", "#F0A070"),
@@ -89,7 +91,7 @@ const NEUTRAL_DARK: [(&str, &str); 34] = [
     ("--tone-sky", "#5AAEF0"),
 ];
 
-const TANDEM_LIGHT: [(&str, &str); 34] = [
+const TANDEM_LIGHT: [(&str, &str); 35] = [
     ("--paper", "#F1E9D7"),
     ("--parchment", "#E7DECA"),
     ("--sand", "#D6C9AE"),
@@ -97,6 +99,7 @@ const TANDEM_LIGHT: [(&str, &str); 34] = [
     ("--line", "#C6B99E"),
     ("--ink", "#211D18"),
     ("--ink-dim", "#655D4E"),
+    ("--ink-hint", "#9D9585"),
     ("--accent", "#6E7D6E"),
     ("--accent-deep", "#55604F"),
     ("--ember", "#A9745C"),
@@ -126,7 +129,7 @@ const TANDEM_LIGHT: [(&str, &str); 34] = [
     ("--tone-sky", "#5E8696"),
 ];
 
-const TANDEM_DARK: [(&str, &str); 34] = [
+const TANDEM_DARK: [(&str, &str); 35] = [
     ("--paper", "#23211C"),
     ("--parchment", "#2C2A23"),
     ("--sand", "#3C3930"),
@@ -134,6 +137,7 @@ const TANDEM_DARK: [(&str, &str); 34] = [
     ("--line", "#494437"),
     ("--ink", "#EDE6D3"),
     ("--ink-dim", "#9C9583"),
+    ("--ink-hint", "#6C675A"),
     ("--accent", "#93A48F"),
     ("--accent-deep", "#6E7E6A"),
     ("--ember", "#C08A70"),
@@ -163,7 +167,7 @@ const TANDEM_DARK: [(&str, &str); 34] = [
     ("--tone-sky", "#8FB3C2"),
 ];
 
-const NORD_LIGHT: [(&str, &str); 34] = [
+const NORD_LIGHT: [(&str, &str); 35] = [
     ("--paper", "#ECEFF4"),
     ("--parchment", "#E5E9F0"),
     ("--sand", "#D8DEE9"),
@@ -171,6 +175,7 @@ const NORD_LIGHT: [(&str, &str); 34] = [
     ("--line", "#CDD4E1"),
     ("--ink", "#2E3440"),
     ("--ink-dim", "#4C566A"),
+    ("--ink-hint", "#8C93A1"),
     ("--accent", "#486283"),
     ("--accent-deep", "#4F6376"),
     ("--ember", "#845548"),
@@ -200,7 +205,7 @@ const NORD_LIGHT: [(&str, &str); 34] = [
     ("--tone-sky", "#5E81AC"),
 ];
 
-const NORD_DARK: [(&str, &str); 34] = [
+const NORD_DARK: [(&str, &str); 35] = [
     ("--paper", "#2E3440"),
     ("--parchment", "#3B4252"),
     ("--sand", "#434C5E"),
@@ -208,6 +213,7 @@ const NORD_DARK: [(&str, &str); 34] = [
     ("--line", "#4C566A"),
     ("--ink", "#ECEFF4"),
     ("--ink-dim", "#B4BCCC"),
+    ("--ink-hint", "#7E8694"),
     ("--accent", "#92C6D3"),
     ("--accent-deep", "#9BC4C3"),
     ("--ember", "#DFB2A4"),
@@ -237,7 +243,7 @@ const NORD_DARK: [(&str, &str); 34] = [
     ("--tone-sky", "#81A1C1"),
 ];
 
-const GRUVBOX_LIGHT: [(&str, &str); 34] = [
+const GRUVBOX_LIGHT: [(&str, &str); 35] = [
     ("--paper", "#FBF1C7"),
     ("--parchment", "#EBDBB2"),
     ("--sand", "#D5C4A1"),
@@ -245,6 +251,7 @@ const GRUVBOX_LIGHT: [(&str, &str); 34] = [
     ("--line", "#D5C4A1"),
     ("--ink", "#3C3836"),
     ("--ink-dim", "#665C54"),
+    ("--ink-hint", "#A29882"),
     ("--accent", "#076678"),
     ("--accent-deep", "#055060"),
     ("--ember", "#A53603"),
@@ -274,7 +281,7 @@ const GRUVBOX_LIGHT: [(&str, &str); 34] = [
     ("--tone-sky", "#076678"),
 ];
 
-const GRUVBOX_DARK: [(&str, &str); 34] = [
+const GRUVBOX_DARK: [(&str, &str); 35] = [
     ("--paper", "#282828"),
     ("--parchment", "#32302F"),
     ("--sand", "#3C3836"),
@@ -282,6 +289,7 @@ const GRUVBOX_DARK: [(&str, &str); 34] = [
     ("--line", "#504945"),
     ("--ink", "#EBDBB2"),
     ("--ink-dim", "#B6AB98"),
+    ("--ink-hint", "#7D776B"),
     ("--accent", "#97B4AA"),
     ("--accent-deep", "#8EC07C"),
     ("--ember", "#FE9239"),
@@ -311,7 +319,7 @@ const GRUVBOX_DARK: [(&str, &str); 34] = [
     ("--tone-sky", "#83A598"),
 ];
 
-const SOLARIZED_LIGHT: [(&str, &str); 34] = [
+const SOLARIZED_LIGHT: [(&str, &str); 35] = [
     ("--paper", "#FDF6E3"),
     ("--parchment", "#EEE8D5"),
     ("--sand", "#E1DAC3"),
@@ -319,6 +327,7 @@ const SOLARIZED_LIGHT: [(&str, &str); 34] = [
     ("--line", "#DDD6C1"),
     ("--ink", "#073642"),
     ("--ink-dim", "#50656B"),
+    ("--ink-hint", "#959F9B"),
     ("--accent", "#1C679B"),
     ("--accent-deep", "#575C9E"),
     ("--ember", "#A93F10"),
@@ -348,7 +357,7 @@ const SOLARIZED_LIGHT: [(&str, &str); 34] = [
     ("--tone-sky", "#268BD2"),
 ];
 
-const SOLARIZED_DARK: [(&str, &str); 34] = [
+const SOLARIZED_DARK: [(&str, &str); 35] = [
     ("--paper", "#002B36"),
     ("--parchment", "#073642"),
     ("--sand", "#0F4350"),
@@ -356,6 +365,7 @@ const SOLARIZED_DARK: [(&str, &str); 34] = [
     ("--line", "#1A4B58"),
     ("--ink", "#EEE8D5"),
     ("--ink-dim", "#93A1A1"),
+    ("--ink-hint", "#587276"),
     ("--accent", "#5AA6DB"),
     ("--accent-deep", "#989CD5"),
     ("--ember", "#DB8E6C"),
@@ -385,7 +395,7 @@ const SOLARIZED_DARK: [(&str, &str); 34] = [
     ("--tone-sky", "#268BD2"),
 ];
 
-const CATPPUCCIN_LIGHT: [(&str, &str); 34] = [
+const CATPPUCCIN_LIGHT: [(&str, &str); 35] = [
     ("--paper", "#EFF1F5"),
     ("--parchment", "#E6E9EF"),
     ("--sand", "#DCE0E8"),
@@ -393,6 +403,7 @@ const CATPPUCCIN_LIGHT: [(&str, &str); 34] = [
     ("--line", "#CCD0DA"),
     ("--ink", "#4C4F69"),
     ("--ink-dim", "#5A5D6E"),
+    ("--ink-hint", "#9698A4"),
     ("--accent", "#7831D3"),
     ("--accent-deep", "#4B58A5"),
     ("--ember", "#A1400B"),
@@ -422,7 +433,7 @@ const CATPPUCCIN_LIGHT: [(&str, &str); 34] = [
     ("--tone-sky", "#1E66F5"),
 ];
 
-const CATPPUCCIN_DARK: [(&str, &str); 34] = [
+const CATPPUCCIN_DARK: [(&str, &str); 35] = [
     ("--paper", "#1E1E2E"),
     ("--parchment", "#181825"),
     ("--sand", "#313244"),
@@ -430,6 +441,7 @@ const CATPPUCCIN_DARK: [(&str, &str); 34] = [
     ("--line", "#45475A"),
     ("--ink", "#CDD6F4"),
     ("--ink-dim", "#A6ADC8"),
+    ("--ink-hint", "#70748A"),
     ("--accent", "#CBA6F7"),
     ("--accent-deep", "#B4BEFE"),
     ("--ember", "#FAB387"),

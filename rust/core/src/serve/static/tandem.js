@@ -1541,12 +1541,13 @@
       if (i === this.activeLine) {
         classes += ' lp__line--active';
         // The hint rides the caret's own empty line, never a code line.
-        if (line === '' && !fenced && this.text !== '') classes += ' lp__line--hint';
+        if (line === '' && !fenced) classes += ' lp__line--hint';
       }
       html += '<span class="' + classes + '"' + style + '>' + body + '\n</span>';
     }
     this.root.innerHTML = html;
-    // The root's data-placeholder shows through CSS while the text is empty.
+    // The root's data-placeholder shows through CSS while the text is empty and
+    // unfocused, on a surface with data-placeholder-unfocused.
     this.root.classList.toggle('lp--empty', this.text === '');
     if (selection) this.select(selection.start, selection.end, selection.backward);
   };
