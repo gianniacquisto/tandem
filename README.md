@@ -58,4 +58,4 @@ For opencode or any other MCP host, see [connect your agent](docs/mcp.md#connect
 
 ## Licence
 
-AGPL-3.0-only ([LICENSE](LICENSE)). The agent prompts and skills in `examples/` are MIT. See [NOTICE.txt](NOTICE.txt).
+AGPL-3.0-only ([LICENSE](LICENSE)). The agent prompts and skills in `examples/` are MIT ([examples/LICENSE](examples/LICENSE)). See [NOTICE.txt](NOTICE.txt).
