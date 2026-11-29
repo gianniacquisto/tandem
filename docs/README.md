@@ -5,7 +5,7 @@ Tandem is one binary, `tandem serve`, that gives you and your AI coding agents o
 ## Get started
 
 - [Install](../README.md#install): the one-line installer for macOS and Linux, and the Windows zip.
-- [Run](../README.md#run) the board and [connect your agent](../README.md#connect-your-agent).
+- [Run](../README.md#run) the board and [connect your agent](mcp.md#connect-your-agent).
 - [First run](../README.md#first-run): file a ticket from your agent and watch it land on the board.
 
 ## Understand

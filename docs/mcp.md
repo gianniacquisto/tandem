@@ -1,6 +1,37 @@
 # MCP reference
 
-`tandem serve` is an [MCP](https://modelcontextprotocol.io) server. An agent that connects to it gets the tools below: read and write tickets, comments, projects and labels, and read and write the notes. The words used here are explained in [concepts](concepts.md). How to register the server with Claude Code, opencode or another host is in the README's [Connect your agent](../README.md#connect-your-agent).
+`tandem serve` is an [MCP](https://modelcontextprotocol.io) server. An agent that connects to it gets the tools below: read and write tickets, comments, projects and labels, and read and write the notes. The words used here are explained in [concepts](concepts.md). How to register the server with your agent host is just below.
+
+## Connect your agent
+
+Start `tandem serve` and leave it running: an agent session has no Tandem tools while it is down. Then register the endpoint with your agent host once.
+
+**Claude Code, as a plugin.** This repository is a plugin marketplace:
+
+```
+/plugin marketplace add gianniacquisto/tandem
+/plugin install tandem@tandem
+```
+
+The plugin registers the endpoint, adds the example skills and agents, follows Tandem's releases, and warns at session start when the server is down or out of date. Details: [examples/claude-plugin](../examples/claude-plugin/README.md).
+
+**Claude Code, by hand** (`~/.claude.json`, or a project's `.mcp.json`):
+
+```json
+{"mcpServers": {"tandem": {"type": "http", "url": "http://127.0.0.1:7700/mcp", "headers": {"X-Tandem-Agent": "claude"}}}}
+```
+
+**opencode** (`~/.config/opencode/opencode.json`):
+
+```json
+{"mcp": {"tandem": {"type": "remote", "url": "http://127.0.0.1:7700/mcp", "headers": {"X-Tandem-Agent": "opencode"}, "oauth": false}}}
+```
+
+**Any other MCP host**: a streamable-HTTP server at that URL.
+
+The `X-Tandem-Agent` header names the agent a write is recorded under (lowercase letters, digits and hyphens). Without it the write is recorded as the server's own actor, which is `human` unless `TANDEM_AGENT` was set when the server started.
+
+If the agent cannot see the tools, check that `tandem serve` is running and that the port in the config is the one it printed. More in [troubleshooting](troubleshooting.md).
 
 ## Connection
 
