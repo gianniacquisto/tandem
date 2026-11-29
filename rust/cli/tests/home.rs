@@ -336,7 +336,7 @@ fn a_read_verb_on_an_older_home_migrates_it_first() {
     );
     let doctor = tandem(&sandbox, Some(&home), &["doctor"]);
     assert!(
-        versions_detail(&doctor).ends_with("store schema v17"),
+        versions_detail(&doctor).ends_with("store schema v18"),
         "{}",
         versions_detail(&doctor)
     );
@@ -386,10 +386,10 @@ fn a_read_verb_on_an_empty_home_creates_no_database() {
 fn a_read_verb_on_a_newer_home_is_refused_and_writes_nothing() {
     let sandbox = Sandbox::new("read-newer");
     let home = sandbox.path().join("home");
-    tandem_core::store::testing::home_at_version(&home, 17).expect("v17 applies");
+    tandem_core::store::testing::home_at_version(&home, 18).expect("v18 applies");
     tandem_core::store::testing::execute(
         &home,
-        "INSERT INTO schema_migrations (version, applied_at, author) VALUES (18, 'x', 'human')",
+        "INSERT INTO schema_migrations (version, applied_at, author) VALUES (19, 'x', 'human')",
     )
     .expect("a newer version lands");
     let before = fs::read(home.join("tandem.db")).unwrap();
@@ -512,7 +512,7 @@ fn note_links_and_label_list_migrate_an_older_home() {
         );
         let doctor = tandem(&sandbox, Some(&home), &["doctor"]);
         assert!(
-            versions_detail(&doctor).ends_with("store schema v17"),
+            versions_detail(&doctor).ends_with("store schema v18"),
             "{args:?}: {}",
             versions_detail(&doctor)
         );

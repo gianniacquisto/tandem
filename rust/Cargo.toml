@@ -82,6 +82,11 @@ tracing-subscriber = { version = "0.3.20", default-features = false, features = 
 # a bearer token has no safe use over plain HTTP off loopback; the redirect
 # follow is switched off in code so the token is never forwarded.
 ureq = { version = "3", default-features = false, features = ["rustls"] }
+# Single sign-on (ADR 0058): the ID token's signature is checked with `ring`,
+# already in the tree as `rustls`'s crypto provider, and the pinned parse is
+# ours. No OpenID Connect or JWT crate, because they accept algorithms the
+# serve refuses.
+ring = "0.17"
 # `tandem-cli export` and `import` (ADR 0050): the home leaves and arrives as one
 # `.tar.gz`. `tar` writes and reads the entries as a stream (no archive is ever
 # built in memory, and the reader hands every entry's type to the importer's

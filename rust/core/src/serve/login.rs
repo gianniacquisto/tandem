@@ -72,24 +72,45 @@ struct LoginView {
     error: Option<&'static str>,
     notice: Option<&'static str>,
     warning: Option<&'static str>,
+    /// The provider tiles; empty draws the token form (ADR 0049).
+    tiles: Vec<sso::Tile>,
+}
+
+/// The provider tiles this run draws: none with no provider configured.
+fn tiles(access: &Access, next: &str) -> Vec<sso::Tile> {
+    access.sso().map(|sso| sso.tiles(next)).unwrap_or_default()
 }
 
 fn login_page(
+    access: &Access,
     next: &str,
     error: Option<&'static str>,
     notice: Option<&'static str>,
     status: StatusCode,
 ) -> Response {
+    let next = guard::return_target(next);
     draw(
         LoginView {
             assets: assets::urls(),
-            next: guard::return_target(next),
+            tiles: tiles(access, &next),
+            next,
             error,
             notice,
             warning: None,
         },
         status,
     )
+}
+
+/// The login page drawn for a refused single sign-on: the message above the
+/// tiles, with the status the refusal calls for.
+pub(super) fn refusal_page(
+    access: &Access,
+    next: &str,
+    message: &'static str,
+    status: StatusCode,
+) -> Response {
+    login_page(access, next, Some(message), None, status)
 }
 
 fn draw(view: LoginView, status: StatusCode) -> Response {
@@ -106,7 +127,7 @@ fn draw(view: LoginView, status: StatusCode) -> Response {
     response
 }
 
-fn see_other(location: &str) -> Response {
+pub(super) fn see_other(location: &str) -> Response {
     let mut response = StatusCode::SEE_OTHER.into_response();
     let value = HeaderValue::from_str(location).unwrap_or_else(|_| HeaderValue::from_static("/"));
     response.headers_mut().insert(header::LOCATION, value);
@@ -133,6 +154,7 @@ pub(super) async fn login_page_get(
         return draw(
             LoginView {
                 assets: assets::urls(),
+                tiles: tiles(&access, &guard::return_target(next)),
                 next: guard::return_target(next),
                 error: None,
                 notice: None,
@@ -145,9 +167,10 @@ pub(super) async fn login_page_get(
         "signed-out" => Some(SIGNED_OUT),
         "removed" => Some(REMOVED),
         "role-changed" => Some(ROLE_CHANGED),
+        "sso-cancelled" if access.sso().is_some() => Some(sso::CANCELLED),
         _ => None,
     };
-    login_page(next, None, notice, StatusCode::OK)
+    login_page(&access, next, None, notice, StatusCode::OK)
 }
 
 pub(super) async fn login_post(
@@ -157,11 +180,19 @@ pub(super) async fn login_post(
     session: Option<Extension<Session>>,
     form: Result<Form<HashMap<String, String>>, FormRejection>,
 ) -> Response {
-    if !access.is_token() {
+    // With a provider configured the page is single sign-on only (ADR 0058):
+    // there is no token form, so a post to it answers as if it did not exist.
+    if !access.is_token() || access.sso().is_some() {
         return StatusCode::NOT_FOUND.into_response();
     }
     let Some(params) = form_params(form) else {
-        return login_page("/", Some(WRONG_TOKEN), None, StatusCode::BAD_REQUEST);
+        return login_page(
+            &access,
+            "/",
+            Some(WRONG_TOKEN),
+            None,
+            StatusCode::BAD_REQUEST,
+        );
     };
     let next = field(&params, "next").to_string();
     // The credential is trimmed: a paste from a phone carries a trailing space.
@@ -177,28 +208,53 @@ pub(super) async fn login_post(
                 // A wrong credential waits, a few at a time; a right one never does.
                 if !throttle.wrong_attempt().await {
                     tracing::warn!("login refused: too many wrong credentials waiting");
-                    return login_page(&next, Some(TRY_AGAIN), None, StatusCode::TOO_MANY_REQUESTS);
+                    return login_page(
+                        &access,
+                        &next,
+                        Some(TRY_AGAIN),
+                        None,
+                        StatusCode::TOO_MANY_REQUESTS,
+                    );
                 }
                 tracing::warn!("login refused: the credential was not accepted");
-                return login_page(&next, Some(WRONG_TOKEN), None, StatusCode::UNAUTHORIZED);
+                return login_page(
+                    &access,
+                    &next,
+                    Some(WRONG_TOKEN),
+                    None,
+                    StatusCode::UNAUTHORIZED,
+                );
             }
         }
     };
 
     let replacing = session.map(|Extension(session)| session.digest);
-    let id = match open_session(&context.store, &access, member.as_ref(), replacing).await {
+    let id = match open_session(&context.store, &access, member.as_ref(), replacing, None).await {
         Ok(Some(id)) => id,
         // The member was removed between the key check and the write: signed in
         // as nobody, the same answer as a wrong key.
         Ok(None) => {
             if !throttle.wrong_attempt().await {
-                return login_page(&next, Some(TRY_AGAIN), None, StatusCode::TOO_MANY_REQUESTS);
+                return login_page(
+                    &access,
+                    &next,
+                    Some(TRY_AGAIN),
+                    None,
+                    StatusCode::TOO_MANY_REQUESTS,
+                );
             }
-            return login_page(&next, Some(WRONG_TOKEN), None, StatusCode::UNAUTHORIZED);
+            return login_page(
+                &access,
+                &next,
+                Some(WRONG_TOKEN),
+                None,
+                StatusCode::UNAUTHORIZED,
+            );
         }
         Err(SignInFailure::NotTokenMode) => return StatusCode::NOT_FOUND.into_response(),
         Err(SignInFailure::Server) => {
             return login_page(
+                &access,
                 &next,
                 Some(SIGN_IN_FAILED),
                 None,
@@ -216,7 +272,7 @@ pub(super) async fn login_post(
 }
 
 /// The login page's cookie check for a sign-in bound for `target`.
-fn cookie_check(target: &str) -> String {
+pub(super) fn cookie_check(target: &str) -> String {
     match serde_urlencoded::to_string([(SIGNED_IN_FLAG, "1"), ("next", target)]) {
         Ok(query) => format!("{}?{query}", guard::LOGIN_ROUTE),
         Err(_) => target.to_string(),
@@ -249,14 +305,15 @@ pub(crate) enum SignInFailure {
 }
 
 /// Open a browser session and return the id the cookie carries. `member` is the
-/// member it belongs to, or `None` for the owner. `Ok(None)` means the member is
-/// not live. The one function that creates a session, so the sign-in a hosted
+/// member it belongs to, or `None` for the owner. `ends_at` is the ceiling a
+/// provider sign-in carries. `Ok(None)` means the member is not live. The one function that creates a session, so the sign-in a hosted
 /// assertion will do (HOS-16) is this call and nothing here verifies it.
 pub(crate) async fn open_session(
     store: &Store,
     access: &Access,
     member: Option<&Member>,
     replacing: Option<String>,
+    ends_at: Option<i64>,
 ) -> Result<Option<[u8; 32]>, SignInFailure> {
     let mut id = [0u8; 32];
     if getrandom::fill(&mut id).is_err() {
@@ -269,7 +326,13 @@ pub(crate) async fn open_session(
     let store = store.clone();
     let name = member.map(|member| member.name.clone());
     let stored = tokio::task::spawn_blocking(move || {
-        store.browser_session_open_for(&digest, replacing.as_deref(), unix_now(), name.as_deref())
+        store.browser_session_open_until(
+            &digest,
+            replacing.as_deref(),
+            unix_now(),
+            name.as_deref(),
+            ends_at,
+        )
     })
     .await;
     match stored {
@@ -360,7 +423,7 @@ pub(super) async fn owner_link_post(
         return owner_link_page(true, StatusCode::UNAUTHORIZED);
     }
     let replacing = session.map(|Extension(session)| session.digest);
-    let id = match open_session(&context.store, &access, None, replacing).await {
+    let id = match open_session(&context.store, &access, None, replacing, None).await {
         Ok(Some(id)) => id,
         Ok(None) | Err(SignInFailure::Server) => {
             return owner_link_page(true, StatusCode::INTERNAL_SERVER_ERROR);
@@ -402,4 +465,29 @@ pub(super) async fn logout_post(
         .headers_mut()
         .append(header::SET_COOKIE, guard::session_cookie("", 0));
     response
+}
+
+/// The login page drawn for `names` as provider tiles, so a test can see the
+/// grid of three and four providers before those presets exist.
+#[cfg(test)]
+pub(super) fn page_for_tiles(names: &[&'static str]) -> String {
+    let tiles = names
+        .iter()
+        .map(|name| sso::Tile {
+            name,
+            href: format!("/login/sso/{}", name.to_lowercase()),
+            logo: "<svg class=\"login__logo\" aria-hidden=\"true\"></svg>",
+            logo_only: false,
+        })
+        .collect();
+    LoginView {
+        assets: assets::urls(),
+        next: "/".to_string(),
+        error: None,
+        notice: None,
+        warning: None,
+        tiles,
+    }
+    .render()
+    .expect("the page draws")
 }

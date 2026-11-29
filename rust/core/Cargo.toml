@@ -19,6 +19,7 @@ getrandom.workspace = true
 comrak.workspace = true
 flate2.workspace = true
 rusqlite.workspace = true
+ring.workspace = true
 serde.workspace = true
 # The wire's JSON and the board's stored columns, parsed in the core so
 # a corrupt column fails at its reader.
@@ -32,6 +33,9 @@ tokio-stream.workspace = true
 # installed by `tandem serve`, so the core never picks a sink or a filter.
 tracing.workspace = true
 uuid.workspace = true
+# The sign-in flow's outbound calls (discovery, keys, the code exchange), made
+# only when a provider is configured (ADR 0058).
+ureq.workspace = true
 
 [target.'cfg(unix)'.dependencies]
 # `access(2)` and `getxattr`: the two probes the standard library does not

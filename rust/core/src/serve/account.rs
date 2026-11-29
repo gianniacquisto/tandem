@@ -118,7 +118,13 @@ fn identity(context: &Context) -> Option<(String, &'static str, &'static str)> {
                 Role::Admin => "Admin",
                 Role::Member => "Member",
             },
-            "Sign-in key",
+            // With a provider configured a new member session comes from it; a
+            // key session opened before then ends on its own (ADR 0058).
+            if context.access.sso().is_some() {
+                "Single sign-on"
+            } else {
+                "Sign-in key"
+            },
         )),
         Principal::MemberToken(_) | Principal::Operator => None,
     }

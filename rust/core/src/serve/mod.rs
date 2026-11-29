@@ -34,6 +34,7 @@ use axum::routing::{get, post};
 use axum::{Extension, Router};
 pub use export::ExportCheck;
 pub use guard::{Access, normalize_public_origin};
+pub use sso::{GOOGLE_ISSUER, ProviderConfig, ProviderKind, SsoRun, SsoSettings};
 use tokio::sync::broadcast;
 use tokio_stream::StreamExt;
 use tokio_stream::wrappers::BroadcastStream;
@@ -60,6 +61,7 @@ mod operator;
 mod people;
 mod project_switch;
 mod sheet;
+mod sso;
 mod tokens;
 mod ui_state;
 
@@ -388,6 +390,8 @@ fn routes() -> Router<Arc<SessionContext>> {
             "/login/owner",
             get(login::owner_link_get).post(login::owner_link_post),
         )
+        .route("/login/sso/{provider}", get(sso::start))
+        .route("/login/sso/{provider}/callback", get(sso::callback))
         .route("/logout", post(login::logout_post))
         .route("/mcp", post(mcp::mcp_post))
         .route("/static/{*path}", get(assets::static_asset))
@@ -409,6 +413,7 @@ fn routes() -> Router<Arc<SessionContext>> {
             get(people::key_confirm).post(people::key_reissue),
         )
         .route("/people/{name}/role", post(people::set_role))
+        .route("/people/{name}/email", post(people::set_email))
         .route(
             "/people/{name}/remove",
             get(people::remove_confirm).post(people::remove),

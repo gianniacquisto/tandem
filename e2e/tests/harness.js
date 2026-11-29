@@ -4,6 +4,19 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const readline = require('node:readline');
+const net = require('node:net');
+const { startIssuer } = require('./fake-issuer');
+
+function freePort() {
+  return new Promise((resolve, reject) => {
+    const probe = net.createServer();
+    probe.once('error', reject);
+    probe.listen(0, '127.0.0.1', () => {
+      const { port } = /** @type {import('node:net').AddressInfo} */ (probe.address());
+      probe.close(() => resolve(port));
+    });
+  });
+}
 
 function resolveBinary() {
   if (process.env.TANDEM_BIN) {
@@ -42,8 +55,15 @@ function runCli(bin, home, userHome, args) {
  * answers `baseURL` at `localhost`, where a browser keeps the `Secure` session
  * cookie over plain http. `ownerLink()` runs `owner-link` on the home and
  * returns the printed link.
+ *
+ * With `{ sso: true }` it also runs a fake OpenID Connect issuer on loopback and
+ * serves with it as the generic provider (`TANDEM_SSO_OIDC_*`), at a free port
+ * picked first so `TANDEM_PUBLIC_ORIGIN` can name it.
  */
 async function startServer(options = {}) {
+  if (options.sso) {
+    options = { ...options, token: true };
+  }
   const bin = resolveBinary();
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'tandem-e2e-'));
   const home = path.join(root, 'home');
@@ -70,7 +90,18 @@ async function startServer(options = {}) {
     env.TANDEM_TOKEN = require('node:crypto').randomBytes(32).toString('hex');
   }
 
-  const child = spawn(bin, ['--home', home, 'serve', '--host', options.token ? '0.0.0.0' : '127.0.0.1', '--port', '0'], {
+  let issuer = null;
+  let port = '0';
+  if (options.sso) {
+    issuer = await startIssuer();
+    port = String(await freePort());
+    env.TANDEM_PUBLIC_ORIGIN = `http://localhost:${port}`;
+    env.TANDEM_SSO_OIDC_ISSUER = issuer.issuer;
+    env.TANDEM_SSO_OIDC_CLIENT_ID = issuer.clientId;
+    env.TANDEM_SSO_OIDC_CLIENT_SECRET = issuer.clientSecret;
+  }
+
+  const child = spawn(bin, ['--home', home, 'serve', '--host', options.token ? '0.0.0.0' : '127.0.0.1', '--port', port], {
     env,
     stdio: ['ignore', 'pipe', 'inherit'],
   });
@@ -117,6 +148,9 @@ async function startServer(options = {}) {
           resolve();
         });
       });
+    }
+    if (issuer) {
+      await issuer.stop();
     }
     fs.rmSync(root, { recursive: true, force: true });
   }

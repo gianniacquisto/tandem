@@ -1,6 +1,6 @@
 # Architecture
 
-Tandem is one Rust binary with two doors onto one local home directory: `tandem serve`, a long-running server started by hand, and the CLI. No account, no service files.
+Tandem is one Rust binary with two doors onto one local home directory: `tandem serve`, a long-running server started by hand, and the CLI. No account, no service files. With no identity provider configured the serve makes no outbound call; single sign-on is the one exception, and only when you set it up ([self-hosting](self-hosting.md#single-sign-on)).
 
 ```mermaid
 flowchart LR

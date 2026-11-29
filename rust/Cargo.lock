@@ -1451,6 +1451,7 @@ dependencies = [
  "http-body",
  "http-body-util",
  "libc",
+ "ring",
  "rusqlite",
  "serde",
  "serde_json",
@@ -1462,6 +1463,7 @@ dependencies = [
  "tower",
  "tracing",
  "tracing-subscriber",
+ "ureq",
  "uuid",
 ]
 

@@ -1289,6 +1289,27 @@ fn serve(home: &Home, args: &ServeArgs) -> Result<(), Failure> {
         env::var(OPERATOR_KEY_NEXT_VARIABLE).ok(),
         env::var(TOKEN_VARIABLE).ok().as_deref(),
     )?;
+    // Single sign-on (ADR 0058): environment only, checked before anything
+    // binds. A refusal names the variable and never its value.
+    let sso = {
+        let mut secrets: Vec<&str> = token.iter().map(String::as_str).collect();
+        if let Some((key, next)) = &operator_keys {
+            secrets.push(key);
+            secrets.extend(next.as_deref());
+        }
+        tandem_core::serve::SsoSettings::from_environment(
+            &|name| env::var(name).ok(),
+            &tandem_core::serve::SsoRun {
+                token_mode: token.is_some(),
+                public_origin: public_origin.as_deref(),
+                other_secrets: &secrets,
+            },
+        )
+        .map_err(|line| Failure {
+            message: format!("tandem serve: {line}"),
+            exit: 2,
+        })?
+    };
     // Open mode checks no credential, so it would silently ignore the members of
     // a team workspace and every role. A home that holds members refuses to
     // start there (ADR 0052); one that cannot be read refuses too.
@@ -1375,6 +1396,9 @@ fn serve(home: &Home, args: &ServeArgs) -> Result<(), Failure> {
             access = access.with_public_origin(origin).map_err(|reason| {
                 Failure::message(format!("tandem serve: the public origin {reason}"))
             })?;
+        }
+        if let Some(settings) = sso {
+            access = access.with_sso(settings);
         }
         let context = tandem_core::serve::SessionContext {
             store: Store::new(home.clone()),

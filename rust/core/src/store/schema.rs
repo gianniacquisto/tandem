@@ -31,7 +31,7 @@ use super::{Actor, Result, StoreError, now, translate};
 
 /// The version this build writes and reads. Always the last version applied, so
 /// the constant is the migration count.
-pub const CURRENT_VERSION: i64 = 17;
+pub const CURRENT_VERSION: i64 = 18;
 
 /// One migration: its version, a name for the error text, and its DDL.
 pub(crate) struct Migration {
@@ -127,6 +127,11 @@ pub(crate) const MIGRATIONS: &[Migration] = &[
         version: OWNER_LINKS_VERSION,
         name: "the owner link",
         apply: version_seventeen,
+    },
+    Migration {
+        version: IDENTITIES_VERSION,
+        name: "the member's email, linked identities and the session ceiling",
+        apply: version_eighteen,
     },
 ];
 
@@ -654,6 +659,16 @@ pub(crate) const OWNER_LINKS_VERSION: i64 = 17;
 /// Version 17: the `owner_links` table, one digest and an expiry per live link.
 fn version_seventeen(connection: &Connection) -> rusqlite::Result<()> {
     connection.execute_batch(super::owner_links::VERSION_SEVENTEEN)
+}
+
+/// The version that adds the member's email, the identities linked at an
+/// identity provider and the session ceiling (TAN-906, ADR 0058).
+pub(crate) const IDENTITIES_VERSION: i64 = 18;
+
+/// Version 18: `members.email` and its live-unique index, `member_identities`,
+/// and the nullable `browser_sessions.ends_at`.
+fn version_eighteen(connection: &Connection) -> rusqlite::Result<()> {
+    connection.execute_batch(super::identities::VERSION_EIGHTEEN)
 }
 
 fn version_seven(connection: &Connection) -> rusqlite::Result<()> {

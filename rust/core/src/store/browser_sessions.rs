@@ -45,6 +45,9 @@ pub enum SessionCheck {
 pub struct SessionLookup {
     pub check: SessionCheck,
     pub member: Option<Member>,
+    /// The ceiling the session ends at (a single sign-in's `ends_at`), when it
+    /// has one. An owner or sign-in-key session has none.
+    pub ends_at: Option<i64>,
 }
 
 impl SessionLookup {
@@ -52,6 +55,7 @@ impl SessionLookup {
         Self {
             check: SessionCheck::Missing,
             member: None,
+            ends_at: None,
         }
     }
 }
@@ -128,6 +132,19 @@ impl Store {
         now: i64,
         member: Option<&str>,
     ) -> Result<bool> {
+        self.browser_session_open_until(digest, replacing, now, member, None)
+    }
+
+    /// [`Store::browser_session_open_for`] with a ceiling: `ends_at` is the
+    /// second the session ends whatever its use (a provider sign-in, ADR 0058).
+    pub fn browser_session_open_until(
+        &self,
+        digest: &str,
+        replacing: Option<&str>,
+        now: i64,
+        member: Option<&str>,
+        ends_at: Option<i64>,
+    ) -> Result<bool> {
         self.session_write(|connection| {
             sweep(connection, now)?;
             let member_id = match member {
@@ -144,9 +161,10 @@ impl Store {
             }
             connection
                 .execute(
-                    "INSERT OR REPLACE INTO browser_sessions (digest, created_at, last_used_at, member_id)
-                     VALUES (?1, ?2, ?2, ?3)",
-                    params![digest, now, member_id],
+                    "INSERT OR REPLACE INTO browser_sessions
+                        (digest, created_at, last_used_at, member_id, ends_at)
+                     VALUES (?1, ?2, ?2, ?3, ?4)",
+                    params![digest, now, member_id, ends_at],
                 )
                 .map_err(|error| translate(error, connection))?;
             Ok(true)
@@ -183,20 +201,29 @@ impl Store {
                 }
                 let member_column =
                     schema::has_column(connection, "browser_sessions", "member_id")?;
-                let query = if member_column {
-                    "SELECT last_used_at, member_id FROM browser_sessions WHERE digest = ?1"
-                } else {
-                    "SELECT last_used_at, NULL FROM browser_sessions WHERE digest = ?1"
-                };
+                let ends_column = schema::has_column(connection, "browser_sessions", "ends_at")?;
+                let query = format!(
+                    "SELECT last_used_at, {}, {} FROM browser_sessions WHERE digest = ?1",
+                    if member_column { "member_id" } else { "NULL" },
+                    if ends_column { "ends_at" } else { "NULL" },
+                );
                 let row = connection
-                    .query_row(query, [digest], |row| {
-                        Ok((row.get::<_, i64>(0)?, row.get::<_, Option<i64>>(1)?))
+                    .query_row(&query, [digest], |row| {
+                        Ok((
+                            row.get::<_, i64>(0)?,
+                            row.get::<_, Option<i64>>(1)?,
+                            row.get::<_, Option<i64>>(2)?,
+                        ))
                     })
                     .optional()
                     .map_err(|error| translate(error, connection))?;
-                let Some((last_used, member_id)) = row else {
+                let Some((last_used, member_id, ends_at)) = row else {
                     return Ok(None);
                 };
+                // A ceiling passed ends the session whatever its use.
+                if ends_at.is_some_and(|end| end <= now) {
+                    return Ok(None);
+                }
                 let member = match member_id {
                     None => None,
                     Some(id) => match super::members::live_member_by_id(connection, id) {
@@ -205,10 +232,10 @@ impl Store {
                         Ok(None) | Err(_) => return Ok(None),
                     },
                 };
-                Ok(Some((last_used, member)))
+                Ok(Some((last_used, member, ends_at)))
             })?
             .flatten();
-        let Some((last_used, member)) = found else {
+        let Some((last_used, member, ends_at)) = found else {
             return Ok(SessionLookup::missing());
         };
         if now - last_used > SESSION_IDLE_SECONDS {
@@ -218,6 +245,7 @@ impl Store {
             return Ok(SessionLookup {
                 check: SessionCheck::Valid,
                 member,
+                ends_at,
             });
         }
         let touched = self.session_write(|connection| {
@@ -236,6 +264,7 @@ impl Store {
                 Err(_) => SessionCheck::Valid,
             },
             member,
+            ends_at,
         })
     }
 
@@ -249,10 +278,18 @@ impl Store {
                 if !has_table(connection, "browser_sessions")? {
                     return Ok(None);
                 }
+                let ceiling = if schema::has_column(connection, "browser_sessions", "ends_at")? {
+                    "AND (ends_at IS NULL OR ends_at > ?2)"
+                } else {
+                    "AND ?2 IS NOT NULL"
+                };
                 connection
                     .query_row(
-                        "SELECT created_at, last_used_at FROM browser_sessions WHERE digest = ?1",
-                        [digest],
+                        &format!(
+                            "SELECT created_at, last_used_at FROM browser_sessions
+                             WHERE digest = ?1 {ceiling}"
+                        ),
+                        params![digest, now],
                         |row| Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?)),
                     )
                     .optional()
@@ -288,8 +325,9 @@ impl Store {
 fn sweep(connection: &Connection, now: i64) -> Result<usize> {
     connection
         .execute(
-            "DELETE FROM browser_sessions WHERE last_used_at < ?1",
-            [now - SESSION_IDLE_SECONDS],
+            "DELETE FROM browser_sessions
+             WHERE last_used_at < ?1 OR (ends_at IS NOT NULL AND ends_at <= ?2)",
+            params![now - SESSION_IDLE_SECONDS, now],
         )
         .map_err(|error| translate(error, connection))
 }
