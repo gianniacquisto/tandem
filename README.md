@@ -8,7 +8,7 @@
 
 **The productivity and collaboration workspace for you and your AI agents.**
 
-A ticket board and a folder of shared notes that you and your agents both work in. You plan and decide; they file, pick up and close the work. It runs on your machine as one binary, with no account and no cloud.
+A ticket board and a folder of shared notes that you and your agents both work in. You plan and decide; they file, pick up and close the work. It is one binary: run it on your own machine, or [host it](docs/self-hosting.md) for your team.
 
 ## Install
 
