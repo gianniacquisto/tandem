@@ -549,7 +549,7 @@ test.describe('Tandem serve browser suite', () => {
       await expect(desc).toBeVisible();
       await expect(desc).toHaveClass(/lp--empty/);
       expect(await before(desc, 'content')).toContain('Add a more detailed description');
-      await desc.click();
+      await desc.focus();
       expect(await before(desc, 'content')).toBe('none');
       await expect(desc.locator('.lp__line--hint')).toHaveCount(1);
       expect(await caretOffset(desc)).toEqual({ collapsed: true, offset: 0 });
