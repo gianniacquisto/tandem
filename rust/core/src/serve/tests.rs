@@ -11683,7 +11683,7 @@ async fn the_board_header_holds_the_project_switcher_and_tabs_that_carry_the_pro
         .expect("the shell draws a header");
     assert!(
         header_html.contains(
-            "<select class=\"project-switch__select\" name=\"project\" aria-label=\"Project\">"
+            "<select class=\"project-switch__select\" name=\"project\" aria-label=\"Project\" data-picker data-picker-placeholder=\"Find a project\">"
         ),
         "the switcher is in the header: {header_html}"
     );
@@ -11869,7 +11869,7 @@ async fn with_no_projects_the_board_draws_a_disabled_switcher_and_notes_draws_no
     let (status, _, page) = get_once(&app, "/board").await;
     assert_eq!(status, StatusCode::OK, "{page}");
     assert!(
-        page.contains("name=\"project\" aria-label=\"Project\" disabled"),
+        page.contains("name=\"project\" aria-label=\"Project\" data-picker data-picker-placeholder=\"Find a project\" disabled"),
         "the board draws a disabled switcher: {page}"
     );
     assert!(page.contains("No projects"), "{page}");

@@ -2579,7 +2579,7 @@ body {
 }
 
 /* The project switcher: the app's first choice, between the wordmark and the
- * face tabs. A long name truncates inside the select's own frame. */
+ * face tabs. A long name truncates with an ellipsis at 240px. */
 .project-switch {
   display: flex;
   align-items: center;
@@ -2593,11 +2593,13 @@ body {
   font-size: 18px;
 }
 
-.project-switch__select {
+/* The no-script fallback: the native select, bordered. The picker hides it and
+ * draws a trigger that copies this class, so the frame is scoped to `select`. */
+select.project-switch__select {
   box-sizing: border-box;
   height: var(--space-control);
   min-width: 0;
-  max-width: 220px;
+  max-width: 240px;
   padding: 0 8px;
   border: var(--hairline) solid var(--line);
   border-radius: var(--radius-control);
@@ -2610,12 +2612,64 @@ body {
   cursor: pointer;
 }
 
-.project-switch__select:disabled {
+select.project-switch__select:disabled {
   color: var(--ink-dim);
   cursor: default;
 }
 
+/* The enhanced trigger: a ghost button with a caret, a parchment surface on
+ * hover, focus and open. */
+.project-switch .picker {
+  max-width: 240px;
+}
+
+.project-switch .picker__trigger {
+  width: auto;
+  max-width: 240px;
+  height: var(--space-control);
+  gap: 6px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.project-switch .picker__trigger::after {
+  content: "";
+  flex: none;
+  width: 5px;
+  height: 5px;
+  margin-top: -3px;
+  border-right: 1.5px solid var(--ink-dim);
+  border-bottom: 1.5px solid var(--ink-dim);
+  transform: rotate(45deg);
+}
+
+.project-switch .picker__trigger:hover,
+.project-switch .picker__trigger[aria-expanded="true"] {
+  background: var(--parchment);
+}
+
+.project-switch .picker__trigger:disabled {
+  background: transparent;
+  cursor: default;
+  opacity: 1;
+}
+
+.project-switch .picker__trigger:disabled::after {
+  display: none;
+}
+
+.project-switch .picker__trigger:disabled .picker__none {
+  color: var(--ink-dim);
+}
+
 .project-switch__select:focus-visible,
+.project-switch .picker__trigger:focus-visible,
 .project-switch__go:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
