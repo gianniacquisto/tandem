@@ -1,0 +1,85 @@
+<section class="account">
+  <header class="account__head">
+    <h1 class="account__title">{{ title }}</h1>
+    <p class="account__sub">{{ subtitle }}</p>
+  </header>
+  <p class="account__status" id="account-status" role="status" aria-live="polite"
+    {%- if notice.is_some() %} tabindex="-1" autofocus data-autofocus{% endif %}>
+    {%- if let Some(notice) = notice %}{{ notice }}{% endif -%}
+  </p>
+
+  <section class="account__section" aria-labelledby="account-session">
+    <div class="account__bar"><h2 class="account__heading" id="account-session">Session</h2></div>
+    <ul class="account__list">
+      <li class="account__row"><span class="account__label">Signed in with</span><span class="account__value">{{ signed_in_with }}</span></li>
+      {%- if let Some(times) = session %}
+      <li class="account__row"><span class="account__label">Signed in</span><span class="account__value">{{ times.signed_in }}</span></li>
+      <li class="account__row"><span class="account__label">Last active</span><span class="account__value">{{ times.last_active }}</span></li>
+      {%- endif %}
+    </ul>
+  </section>
+
+  {%- if let Some(section) = tokens %}
+  <section class="account__section" aria-labelledby="account-tokens">
+    <div class="account__bar">
+      <h2 class="account__heading" id="account-tokens">Personal tokens</h2>
+      {%- if section.at_limit %}
+      <span class="account__muted">Limit reached</span>
+      {%- else if !section.open %}
+      <a class="account__button" href="/account?new">New token</a>
+      {%- endif %}
+    </div>
+    <ul class="account__list">
+      {%- if section.open %}
+      <li class="account__row account__row--form">
+        <form class="account__create" method="post" action="/tokens">
+          <input type="hidden" name="key" value="{{ section.key }}">
+          <label class="account__hidden" for="token-name">Token name</label>
+          <input class="account__input" id="token-name" type="text" name="name" value="{{ section.name }}" required autocomplete="off" autofocus
+            placeholder="Claude Code on my laptop"
+            {%- if section.field_error.is_some() %} aria-invalid="true" aria-describedby="token-name-error"{% endif %}>
+          <button class="account__button account__button--primary" type="submit">Create</button>
+          <a class="account__button" href="/account">Cancel</a>
+          {%- if let Some(error) = section.field_error %}
+          <p class="account__error" id="token-name-error">{{ error }}</p>
+          {%- endif %}
+          {%- if let Some(error) = section.form_error %}
+          <p class="account__error" role="alert" tabindex="-1" data-autofocus>{{ error }}</p>
+          {%- endif %}
+        </form>
+      </li>
+      {%- endif %}
+      {%- if section.rows.is_empty() %}
+      <li class="account__row"><span class="account__muted">No tokens yet.</span></li>
+      {%- else %}
+      {%- for token in section.rows %}
+      <li class="account__row">
+        <span class="account__token">
+          <span class="account__token-name">{{ token.label }}</span>
+          <span class="account__meta">Created {{ token.created }}, last used {{ token.last_used }}</span>
+        </span>
+        <a class="account__button account__button--quiet" href="/tokens/{{ token.id }}/revoke">Revoke<span class="account__hidden"> {{ token.label }}</span></a>
+      </li>
+      {%- endfor %}
+      {%- endif %}
+    </ul>
+  </section>
+  {%- endif %}
+
+  {%- if let Some(section) = workspace %}
+  <section class="account__section" aria-labelledby="account-workspace">
+    <div class="account__bar"><h2 class="account__heading" id="account-workspace">Workspace</h2></div>
+    <ul class="account__list">
+      {%- if let Some(count) = section.people %}
+      <li class="account__row"><span class="account__label">People</span><span class="account__value">{{ count }}</span><a class="account__button account__button--quiet" href="/people">Manage</a></li>
+      {%- endif %}
+      {%- if section.export %}
+      <li class="account__row"><span class="account__label">Export</span><a class="account__button account__button--quiet" href="/export" download>Download</a></li>
+      {%- endif %}
+      {%- if section.owner_link %}
+      <li class="account__row"><span class="account__label">Owner link</span><code class="account__value account__mono">tandem-cli owner-link</code></li>
+      {%- endif %}
+    </ul>
+  </section>
+  {%- endif %}
+</section>

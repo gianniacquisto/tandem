@@ -95,7 +95,7 @@ fn gate(context: &Context) -> Result<Who, Response> {
 }
 
 /// `16 Nov 2026 21:40`, UTC: the time an access-record row reads with.
-fn stamp(seconds: i64) -> String {
+pub(super) fn stamp(seconds: i64) -> String {
     let (year, month, day) = sheet::civil_from_days(seconds.div_euclid(86_400));
     let minutes = seconds.rem_euclid(86_400) / 60;
     format!(

@@ -6582,6 +6582,7 @@ const ROUTE_TABLE: &[(&str, &str, &str)] = &[
     ("POST", "/labels/{name}/rename", "/labels/x/rename"),
     ("GET", "/labels/{name}/delete", "/labels/x/delete"),
     ("POST", "/labels/{name}/delete", "/labels/x/delete"),
+    ("GET", "/account", "/account"),
     ("GET", "/tokens", "/tokens"),
     ("POST", "/tokens", "/tokens"),
     ("GET", "/tokens/{id}/revoke", "/tokens/1/revoke"),
@@ -8656,24 +8657,16 @@ async fn creating_a_token_shows_it_once_with_no_store_and_a_later_list_never_sho
     let _serial = ONE_AT_A_TIME.lock().await;
     let screen = token_screen("tokens-show-once").await;
 
-    let (status, headers, page) = send(&screen.app, cookie_get("/tokens", &screen.bob)).await;
+    let (status, headers, page) = send(&screen.app, cookie_get("/account?new", &screen.bob)).await;
     assert_eq!(status, StatusCode::OK, "{page}");
     assert!(
         !page.contains("project-switch"),
-        "the tokens screen draws no project switcher: {page}"
+        "the account page draws no project switcher: {page}"
     );
     let main = main_of(&page);
     assert_eq!(main.matches("<h1").count(), 1, "one h1 in the page");
-    assert!(main.contains(">Personal tokens</h1>"));
-    assert!(main.contains("href=\"/board\""), "a link back to the board");
-    assert!(main.contains(
-        "A personal token lets a tool you run, such as Claude Code, work on the board as you. It cannot export the workspace or manage people."
-    ));
-    assert!(main.contains("If you lose a token, revoke it and make a new one."));
-    assert!(
-        main.contains("You have no personal tokens. Create one to let a tool work as you."),
-        "the empty state"
-    );
+    assert!(main.contains(">Personal tokens</h2>"));
+    assert!(main.contains("No tokens yet."), "the empty state");
     assert!(
         main.contains("Claude Code on my laptop"),
         "a visible example"
@@ -8710,7 +8703,7 @@ async fn creating_a_token_shows_it_once_with_no_store_and_a_later_list_never_sho
     assert_eq!(made.map(|member| member.name), Some("bob".to_string()));
 
     // A reload of the list, and the list again, never carry it.
-    let (status, headers, list) = send(&screen.app, cookie_get("/tokens", &screen.bob)).await;
+    let (status, headers, list) = send(&screen.app, cookie_get("/account", &screen.bob)).await;
     assert_eq!(status, StatusCode::OK);
     assert!(list.contains(LAPTOP));
     assert!(!list.contains(&token) && !list.contains("tdm_"), "{list}");
@@ -8720,14 +8713,14 @@ async fn creating_a_token_shows_it_once_with_no_store_and_a_later_list_never_sho
             .map(|value| value.to_str().unwrap()),
         Some("no-store")
     );
-    assert!(!list.contains("You have no personal tokens"));
+    assert!(!list.contains("No tokens yet."));
 }
 
 #[tokio::test]
 async fn a_double_submit_makes_one_token() {
     let _serial = ONE_AT_A_TIME.lock().await;
     let screen = token_screen("tokens-double").await;
-    let (_, _, page) = send(&screen.app, cookie_get("/tokens", &screen.bob)).await;
+    let (_, _, page) = send(&screen.app, cookie_get("/account?new", &screen.bob)).await;
     let key = form_key(&page);
 
     let (first, _, shown) = send(&screen.app, create_form(&key, LAPTOP, &screen.bob)).await;
@@ -8740,13 +8733,13 @@ async fn a_double_submit_makes_one_token() {
         headers
             .get(header::LOCATION)
             .map(|value| value.to_str().unwrap()),
-        Some("/tokens?notice=duplicate")
+        Some("/account?notice=duplicate")
     );
     assert_eq!(token_count(&screen.store, "bob"), 1, "one token, not two");
 
     let (_, _, list) = send(
         &screen.app,
-        cookie_get("/tokens?notice=duplicate", &screen.bob),
+        cookie_get("/account?notice=duplicate", &screen.bob),
     )
     .await;
     assert!(list.contains("That token was already made."), "{list}");
@@ -8757,7 +8750,7 @@ async fn a_double_submit_makes_one_token() {
 async fn a_failed_create_leaves_no_token() {
     let _serial = ONE_AT_A_TIME.lock().await;
     let screen = token_screen("tokens-failed").await;
-    let (_, _, page) = send(&screen.app, cookie_get("/tokens", &screen.bob)).await;
+    let (_, _, page) = send(&screen.app, cookie_get("/account?new", &screen.bob)).await;
     let key = form_key(&page);
     let database = screen.store.home().directory().join("tandem.db");
 
@@ -8818,13 +8811,13 @@ async fn the_token_list_shows_name_created_and_last_used_and_never_a_value_or_di
             .is_some()
     );
 
-    let (_, _, page) = send(&screen.app, cookie_get("/tokens", &screen.bob)).await;
+    let (_, _, page) = send(&screen.app, cookie_get("/account?new", &screen.bob)).await;
     let main = main_of(&page);
     assert!(main.contains("used one") && main.contains("unused one"));
     assert!(main.contains("2027-01-15"), "created: {main}");
     assert!(main.contains("2027-01-17"), "last used: {main}");
-    assert_eq!(main.matches("Never used").count(), 1);
-    assert_eq!(main.matches(">Revoke token<").count(), 2, "{main}");
+    assert_eq!(main.matches("last used never").count(), 1);
+    assert_eq!(main.matches(">Revoke<").count(), 2, "{main}");
     for secret in [
         used.as_str(),
         unused.as_str(),
@@ -8854,7 +8847,7 @@ async fn revoking_a_token_goes_through_a_confirm_page_and_the_old_token_then_get
 
     // A link, not a bare POST: the confirm page names the token and its
     // cancel is the default focus.
-    let (_, _, list) = send(&screen.app, cookie_get("/tokens", &screen.bob)).await;
+    let (_, _, list) = send(&screen.app, cookie_get("/account", &screen.bob)).await;
     assert!(
         list.contains(&format!("href=\"/tokens/{id}/revoke\"")),
         "{list}"
@@ -8875,7 +8868,7 @@ async fn revoking_a_token_goes_through_a_confirm_page_and_the_old_token_then_get
         "Revoke 'Claude Code on my laptop'? Tools using it stop working at once. This cannot be undone."
     ));
     let cancel = confirm
-        .find("href=\"/tokens\" autofocus")
+        .find("href=\"/account\" autofocus")
         .expect("cancel is focused");
     let submit = confirm
         .find(">Revoke token</button>")
@@ -8897,18 +8890,18 @@ async fn revoking_a_token_goes_through_a_confirm_page_and_the_old_token_then_get
         headers
             .get(header::LOCATION)
             .map(|value| value.to_str().unwrap()),
-        Some("/tokens?notice=revoked")
+        Some("/account?notice=revoked")
     );
     let (_, _, after) = send(
         &screen.app,
-        cookie_get("/tokens?notice=revoked", &screen.bob),
+        cookie_get("/account?notice=revoked", &screen.bob),
     )
     .await;
     assert!(
         after.contains("role=\"status\" aria-live=\"polite\" tabindex=\"-1\" autofocus data-autofocus>Token revoked.</p>"),
         "the status line holds the focus: {after}"
     );
-    assert!(after.contains("You have no personal tokens."));
+    assert!(after.contains("No tokens yet."));
 
     let (status, _, body) = send(&screen.app, bearer_mcp(&value, None, MCP_BODY)).await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
@@ -8939,11 +8932,11 @@ async fn a_stale_confirm_answers_the_end_state() {
         headers
             .get(header::LOCATION)
             .map(|value| value.to_str().unwrap()),
-        Some("/tokens?notice=already-revoked")
+        Some("/account?notice=already-revoked")
     );
     let (_, _, list) = send(
         &screen.app,
-        cookie_get("/tokens?notice=already-revoked", &screen.bob),
+        cookie_get("/account?notice=already-revoked", &screen.bob),
     )
     .await;
     assert!(list.contains(">Already revoked.</p>"), "{list}");
@@ -8971,13 +8964,13 @@ async fn a_member_sees_and_revokes_only_their_own_tokens() {
         .map(|token| token.id)
         .collect::<Vec<_>>();
 
-    let (_, _, page) = send(&screen.app, cookie_get("/tokens", &screen.bob)).await;
+    let (_, _, page) = send(&screen.app, cookie_get("/account?new", &screen.bob)).await;
     assert!(
         page.contains("bob only") && !page.contains("alice only"),
         "{page}"
     );
     let alice = sign_in_with(&screen.app, &issue_key(&screen.store, "alice")).await;
-    let (_, _, page) = send(&screen.app, cookie_get("/tokens", &alice)).await;
+    let (_, _, page) = send(&screen.app, cookie_get("/account?new", &alice)).await;
     assert!(
         page.contains("alice only") && !page.contains("bob only"),
         "{page}"
@@ -9057,10 +9050,10 @@ async fn the_twenty_first_token_is_refused_with_a_sentence() {
     }
     assert_eq!(token_count(&screen.store, "bob"), 20);
 
-    let sentence =
-        "You have 20 personal tokens, the most one member can hold. Revoke one to make another.";
-    let (_, _, page) = send(&screen.app, cookie_get("/tokens", &screen.bob)).await;
+    let sentence = "Limit reached";
+    let (_, _, page) = send(&screen.app, cookie_get("/account?new", &screen.bob)).await;
     assert!(page.contains(sentence), "{page}");
+    assert!(!page.contains("New token"), "no button at the limit");
     assert!(!page.contains("action=\"/tokens\""), "no form at the limit");
 
     let (status, _, body) = send(
@@ -9077,7 +9070,7 @@ async fn the_twenty_first_token_is_refused_with_a_sentence() {
 async fn an_empty_name_a_long_name_and_a_wrong_origin_are_refused_and_keep_the_input() {
     let _serial = ONE_AT_A_TIME.lock().await;
     let screen = token_screen("tokens-names").await;
-    let (_, _, page) = send(&screen.app, cookie_get("/tokens", &screen.bob)).await;
+    let (_, _, page) = send(&screen.app, cookie_get("/account?new", &screen.bob)).await;
     let key = form_key(&page);
 
     let long = "x".repeat(61);
@@ -9122,7 +9115,7 @@ async fn an_empty_name_a_long_name_and_a_wrong_origin_are_refused_and_keep_the_i
 async fn token_create_and_revoke_each_write_an_access_record_row_and_no_secret() {
     let _serial = ONE_AT_A_TIME.lock().await;
     let screen = token_screen("tokens-record").await;
-    let (_, _, page) = send(&screen.app, cookie_get("/tokens", &screen.bob)).await;
+    let (_, _, page) = send(&screen.app, cookie_get("/account?new", &screen.bob)).await;
     let before = token_rows(&screen.store).len();
 
     let (_, _, shown) = send(
@@ -9201,49 +9194,33 @@ fn at(page: &str, needle: &str) -> usize {
 }
 
 #[tokio::test]
-async fn the_shell_shows_personal_tokens_per_mode() {
+async fn the_shell_links_account_in_token_mode_and_never_personal_tokens() {
     let _serial = ONE_AT_A_TIME.lock().await;
-    let link = "<a class=\"menu__option\" href=\"/tokens\">Personal tokens</a>";
+    let link = "<a class=\"menu__option\" href=\"/account\">Account</a>";
 
-    // Loopback with no members: no link, and the screen is not there.
-    let solo = Sandbox::new("tokens-shell-loopback");
+    // Loopback with no members: no Account item, and no Personal tokens link.
+    let solo = Sandbox::new("account-shell-loopback");
     let loopback = router(context(solo.store()));
     for uri in ["/board", "/notes"] {
         let (_, _, page) = get(&loopback, uri).await;
         assert!(
-            !page.contains("href=\"/tokens\"") && !page.contains("Personal tokens"),
+            !page.contains("href=\"/account\"") && !page.contains("href=\"/tokens\""),
             "{uri}"
         );
     }
-    assert_eq!(get(&loopback, "/tokens").await.0, StatusCode::NOT_FOUND);
 
-    // A single token and no members: the same.
-    let single = Sandbox::new("tokens-shell-single");
+    // A single token and no members: the owner session still gets Account.
+    let single = Sandbox::new("account-shell-single");
     let app = remote_app(single.store(), TOKEN);
     let cookie = sign_in(&app).await;
-    for uri in ["/board", "/notes"] {
+    for uri in ["/board", "/notes", "/account"] {
         let (_, _, page) = send(&app, remote_get(uri, Some(&cookie))).await;
-        assert!(
-            !page.contains("href=\"/tokens\"") && !page.contains("Personal tokens"),
-            "{uri}"
-        );
+        assert!(page.contains(link), "{uri}");
+        assert!(!page.contains("href=\"/tokens\""), "{uri}");
     }
-    let (status, _, _) = send(&app, remote_get("/tokens", Some(&cookie))).await;
-    assert_eq!(status, StatusCode::NOT_FOUND);
-    let (status, _, _) = send(
-        &app,
-        remote_form(
-            "/tokens",
-            "key=x&name=y",
-            Some(REMOTE_ORIGIN),
-            Some(&cookie),
-        ),
-    )
-    .await;
-    assert_eq!(status, StatusCode::NOT_FOUND);
 
     // Team mode: every member and the owner session see it, in order.
-    let screen = token_screen("tokens-shell-team").await;
+    let screen = token_screen("account-shell-team").await;
     let alice = sign_in_with(&screen.app, &issue_key(&screen.store, "alice")).await;
     let owner = sign_in(&screen.app).await;
     for (who, cookie, exports) in [
@@ -9251,40 +9228,217 @@ async fn the_shell_shows_personal_tokens_per_mode() {
         ("the owner", &owner, true),
         ("a member", &screen.bob, false),
     ] {
-        for uri in ["/board", "/notes", "/tokens"] {
+        for uri in ["/board", "/notes", "/account", "/labels"] {
             let (_, _, page) = send(&screen.app, remote_get(uri, Some(cookie))).await;
             assert!(page.contains(link), "{who} {uri}");
+            assert!(!page.contains("href=\"/tokens\""), "{who} {uri}");
+            assert!(!page.contains("Personal tokens</a>"), "{who} {uri}");
             let appearance = at(&page, "data-theme-appearance=\"dark\"");
-            let tokens = at(&page, link);
+            let account = at(&page, link);
             let signout = at(&page, "action=\"/logout\"");
             assert!(
-                appearance < tokens && tokens < signout,
+                appearance < account && account < signout,
                 "{who} {uri}: the order"
             );
             assert_eq!(page.contains("Export workspace"), exports, "{who} {uri}");
             if exports {
-                assert!(tokens < at(&page, "Export workspace"), "{who} {uri}");
+                assert!(account < at(&page, "Export workspace"), "{who} {uri}");
             }
         }
     }
-    // The owner session has no tokens of its own, and says so.
-    let (status, _, page) = send(&screen.app, remote_get("/tokens", Some(&owner))).await;
-    assert_eq!(status, StatusCode::OK);
-    assert!(page.contains("you have no personal tokens"), "{page}");
-    assert!(!page.contains("action=\"/tokens\""));
+
+    // Loopback on a home that holds members: no sign-in, so no Account item.
+    let members = Sandbox::new("account-shell-loopback-team");
+    team(&members.store());
+    let app = router(context(members.store()));
+    let (_, _, page) = get(&app, "/board").await;
+    assert!(!page.contains("href=\"/account\""));
+}
+
+#[tokio::test]
+async fn a_member_session_account_names_them_their_key_and_their_tokens() {
+    let _serial = ONE_AT_A_TIME.lock().await;
+    let screen = token_screen("account-member").await;
+    let (status, headers, page) = send(&screen.app, cookie_get("/account", &screen.bob)).await;
+    assert_eq!(status, StatusCode::OK, "{page}");
+    assert_eq!(
+        headers
+            .get(header::CACHE_CONTROL)
+            .map(|value| value.to_str().unwrap()),
+        Some("no-store")
+    );
+    let main = main_of(&page);
+    assert!(
+        main.contains(">bob</h1>") && main.contains(">Member</p>"),
+        "{main}"
+    );
+    assert!(main.contains(">Sign-in key</span>"));
+    assert!(main.contains(">Signed in</span>") && main.contains(">Last active</span>"));
+    assert!(main.contains("No tokens yet.") && main.contains("href=\"/account?new\""));
+    assert!(
+        !main.contains("Workspace"),
+        "a member has no workspace section"
+    );
+    assert!(!main.contains("name=\"key\""), "the create row is closed");
+
+    issued(&screen.store, "bob", LAPTOP);
+    let (_, _, page) = send(&screen.app, cookie_get("/account", &screen.bob)).await;
+    let main = main_of(&page);
+    assert!(
+        main.contains(LAPTOP) && main.contains("last used never"),
+        "{main}"
+    );
+    assert!(!main.contains("No tokens yet."));
+}
+
+#[tokio::test]
+async fn an_admin_session_account_shows_the_workspace_with_people_and_export() {
+    let _serial = ONE_AT_A_TIME.lock().await;
+    let screen = token_screen("account-admin").await;
+    let alice = sign_in_with(&screen.app, &issue_key(&screen.store, "alice")).await;
+    let (status, _, page) = send(&screen.app, cookie_get("/account", &alice)).await;
+    assert_eq!(status, StatusCode::OK, "{page}");
+    let main = main_of(&page);
+    assert!(
+        main.contains(">alice</h1>") && main.contains(">Admin</p>"),
+        "{main}"
+    );
+    assert!(main.contains(">Workspace</h2>"));
+    assert!(main.contains("href=\"/people\">Manage</a>") && main.contains(">2</span>"));
+    assert!(main.contains("href=\"/export\" download>Download</a>"));
+    assert!(
+        !main.contains("Owner link"),
+        "only the owner has the link row"
+    );
+}
+
+#[tokio::test]
+async fn the_owner_session_account_says_owner_and_has_no_tokens() {
+    let _serial = ONE_AT_A_TIME.lock().await;
+    let screen = token_screen("account-owner").await;
+    let owner = sign_in(&screen.app).await;
+    let (status, _, page) = send(&screen.app, cookie_get("/account?new", &owner)).await;
+    assert_eq!(status, StatusCode::OK, "{page}");
+    let main = main_of(&page);
+    assert!(
+        main.contains(">Owner</h1>") && main.contains(">Holds the server</p>"),
+        "{main}"
+    );
+    assert!(main.contains(">Owner session</span>"));
+    assert!(!main.contains("Personal tokens") && !main.contains("name=\"key\""));
+    assert!(
+        main.contains("<code class=\"account__value account__mono\">tandem-cli owner-link</code>")
+    );
+    assert!(main.contains("href=\"/people\">Manage</a>"));
+    // The owner makes none: a create is refused by name.
     let (status, _, _) = send(
         &screen.app,
         remote_form("/tokens", "key=x&name=y", Some(REMOTE_ORIGIN), Some(&owner)),
     )
     .await;
     assert_eq!(status, StatusCode::FORBIDDEN);
+}
 
-    // Loopback on a home that holds members: the owner sees the link.
-    let members = Sandbox::new("tokens-shell-loopback-team");
-    team(&members.store());
-    let app = router(context(members.store()));
-    let (_, _, page) = get(&app, "/board").await;
-    assert!(page.contains(link));
+#[tokio::test]
+async fn loopback_account_says_no_sign_in_and_leaves_the_session_rows_out() {
+    let _serial = ONE_AT_A_TIME.lock().await;
+    let solo = Sandbox::new("account-loopback");
+    let app = router(context(solo.store()));
+    let (status, _, page) = get(&app, "/account").await;
+    assert_eq!(status, StatusCode::OK, "{page}");
+    let main = main_of(&page);
+    assert!(
+        main.contains(">Owner</h1>") && main.contains(">No sign-in</span>"),
+        "{main}"
+    );
+    assert!(!main.contains("Signed in</span>") && !main.contains("Last active"));
+    assert!(
+        !main.contains("Owner link"),
+        "no owner link without sign-in"
+    );
+}
+
+#[tokio::test]
+async fn get_tokens_redirects_to_account_and_create_and_revoke_land_there() {
+    let _serial = ONE_AT_A_TIME.lock().await;
+    let screen = token_screen("account-redirects").await;
+    let (status, headers, _) = send(&screen.app, cookie_get("/tokens", &screen.bob)).await;
+    assert_eq!(status, StatusCode::SEE_OTHER);
+    assert_eq!(
+        headers
+            .get(header::LOCATION)
+            .map(|value| value.to_str().unwrap()),
+        Some("/account")
+    );
+
+    // The made-once page and the revoke confirm lead back to the account.
+    let (_, _, page) = send(&screen.app, cookie_get("/account?new", &screen.bob)).await;
+    let (_, _, shown) = send(
+        &screen.app,
+        create_form(&form_key(&page), LAPTOP, &screen.bob),
+    )
+    .await;
+    assert!(
+        shown.contains("href=\"/account\">Back to your account</a>"),
+        "{shown}"
+    );
+    let id = screen.store.member_tokens("bob").unwrap()[0].id;
+    let (_, _, confirm) = send(
+        &screen.app,
+        cookie_get(&format!("/tokens/{id}/revoke"), &screen.bob),
+    )
+    .await;
+    assert!(confirm.contains("href=\"/account\" autofocus"), "{confirm}");
+    let (status, headers, _) = send(
+        &screen.app,
+        token_post(&format!("/tokens/{id}/revoke"), &[], &screen.bob),
+    )
+    .await;
+    assert_eq!(status, StatusCode::SEE_OTHER);
+    assert_eq!(
+        headers
+            .get(header::LOCATION)
+            .map(|value| value.to_str().unwrap()),
+        Some("/account?notice=revoked")
+    );
+}
+
+#[tokio::test]
+async fn account_new_draws_the_create_row_and_a_blank_name_redraws_it_with_its_error() {
+    let _serial = ONE_AT_A_TIME.lock().await;
+    let screen = token_screen("account-create-row").await;
+    let (_, _, page) = send(&screen.app, cookie_get("/account?new", &screen.bob)).await;
+    let main = main_of(&page);
+    assert!(
+        main.contains("action=\"/tokens\"")
+            && main.contains("placeholder=\"Claude Code on my laptop\"")
+    );
+    assert!(main.contains(">Create</button>") && main.contains("href=\"/account\">Cancel</a>"));
+    assert!(
+        !main.contains("href=\"/account?new\""),
+        "the button gives way to the row"
+    );
+
+    let (status, _, body) = send(
+        &screen.app,
+        create_form(&form_key(&page), "   ", &screen.bob),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    let main = main_of(&body);
+    assert!(main.contains("Enter a name for the token."), "{main}");
+    assert!(main.contains("action=\"/tokens\"") && main.contains("aria-invalid=\"true\""));
+    assert_eq!(token_count(&screen.store, "bob"), 0);
+}
+
+#[test]
+fn the_route_table_carries_account() {
+    assert!(matches!(
+        super::guard::route_need("/account"),
+        Some(super::guard::Need::Permit(
+            crate::permission::Permission::Board
+        ))
+    ));
 }
 
 #[tokio::test]
@@ -9295,7 +9449,7 @@ async fn the_tokens_screen_logs_no_token_and_no_cookie() {
     let captured = Captured::default();
     let _guard = captured.install();
 
-    let (_, _, page) = send(&screen.app, cookie_get("/tokens", &screen.bob)).await;
+    let (_, _, page) = send(&screen.app, cookie_get("/account?new", &screen.bob)).await;
     let key = form_key(&page);
     let (_, _, shown) = send(&screen.app, create_form(&key, LAPTOP, &screen.bob)).await;
     let token = shown_token(&shown);

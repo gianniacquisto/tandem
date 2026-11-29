@@ -45,6 +45,7 @@ use crate::env::Environment;
 use crate::notes::{NodeKind, Notes, NotesNode};
 use crate::store::{Actor, RevisionWatch, Store};
 
+mod account;
 mod assets;
 mod board;
 mod events;
@@ -259,15 +260,26 @@ impl Context {
         }
     }
 
-    /// Whether the shell links the Personal tokens screen (CUT-41): only in team
-    /// mode, and only for a browser session, a member's or the owner's. A solo
-    /// owner's `TANDEM_TOKEN` is their credential, so they get no screen. An
-    /// unreadable store reads as not team mode, so the link is simply absent.
+    /// Whether the Account page draws the personal tokens section (CUT-41): only
+    /// in team mode, and only for a browser session. The page itself leaves the
+    /// owner out, who has no tokens. An unreadable store reads as not team mode,
+    /// so the section is simply absent.
     fn shows_tokens(&self) -> bool {
         matches!(
             self.principal,
             guard::Principal::Owner | guard::Principal::MemberSession(_)
         ) && self.store.team_mode().unwrap_or(false)
+    }
+
+    /// Whether the shell links the Account page (TAN-952): token mode only, for
+    /// the owner's browser session and a member's. Loopback has no sign-in, so it
+    /// has no account to show; the route still answers there.
+    fn shows_account(&self) -> bool {
+        self.access.is_token()
+            && matches!(
+                self.principal,
+                guard::Principal::Owner | guard::Principal::MemberSession(_)
+            )
     }
 
     /// Whether the shell links the People screen (CUT-42): team mode only, for an
@@ -384,6 +396,7 @@ fn routes() -> Router<Arc<SessionContext>> {
         .route("/tickets/{id}/field", post(sheet::save_field))
         .route("/tickets/{id}/status", post(board::move_ticket))
         .route("/tickets/{id}/comments", post(sheet::add_comment))
+        .route("/account", get(account::page))
         .route("/tokens", get(tokens::list).post(tokens::create))
         .route(
             "/tokens/{id}/revoke",
@@ -814,9 +827,9 @@ struct PageView {
     /// Whether the header menu offers the workspace export: only when the
     /// export permission check allows the viewer.
     export: bool,
-    /// Whether the header menu links the Personal tokens screen: team mode
-    /// only, for a member's browser session and for the owner's.
-    tokens: bool,
+    /// Whether the header menu links the Account page (TAN-952): token mode only,
+    /// for a member's browser session and for the owner's.
+    account: bool,
     /// Whether the header menu links the People screen (CUT-42): team mode only,
     /// for an admin's browser session and for the owner's.
     people: bool,
