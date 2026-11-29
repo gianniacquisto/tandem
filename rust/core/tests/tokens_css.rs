@@ -15,7 +15,7 @@ const NOTES: &str = include_str!("../templates/notes.html");
 const MARKDOWN: &str = include_str!("../templates/markdown.html");
 
 /// The eight palettes, in the file's order, keyed by the selector that scopes them.
-const NEUTRAL_LIGHT: [(&str, &str); 34] = [
+const NEUTRAL_LIGHT: [(&str, &str); 35] = [
     ("--paper", "#FFFFFF"),
     ("--parchment", "#F6F5F4"),
     ("--sand", "#EDE9E4"),
@@ -53,7 +53,7 @@ const NEUTRAL_LIGHT: [(&str, &str); 34] = [
     ("--tone-sky", "#0075DE"),
 ];
 
-const NEUTRAL_DARK: [(&str, &str); 34] = [
+const NEUTRAL_DARK: [(&str, &str); 35] = [
     ("--paper", "#191918"),
     ("--parchment", "#222120"),
     ("--sand", "#2D2B29"),
@@ -91,7 +91,7 @@ const NEUTRAL_DARK: [(&str, &str); 34] = [
     ("--tone-sky", "#5AAEF0"),
 ];
 
-const TANDEM_LIGHT: [(&str, &str); 34] = [
+const TANDEM_LIGHT: [(&str, &str); 35] = [
     ("--paper", "#F1E9D7"),
     ("--parchment", "#E7DECA"),
     ("--sand", "#D6C9AE"),
@@ -129,7 +129,7 @@ const TANDEM_LIGHT: [(&str, &str); 34] = [
     ("--tone-sky", "#5E8696"),
 ];
 
-const TANDEM_DARK: [(&str, &str); 34] = [
+const TANDEM_DARK: [(&str, &str); 35] = [
     ("--paper", "#23211C"),
     ("--parchment", "#2C2A23"),
     ("--sand", "#3C3930"),
@@ -167,7 +167,7 @@ const TANDEM_DARK: [(&str, &str); 34] = [
     ("--tone-sky", "#8FB3C2"),
 ];
 
-const NORD_LIGHT: [(&str, &str); 34] = [
+const NORD_LIGHT: [(&str, &str); 35] = [
     ("--paper", "#ECEFF4"),
     ("--parchment", "#E5E9F0"),
     ("--sand", "#D8DEE9"),
@@ -205,7 +205,7 @@ const NORD_LIGHT: [(&str, &str); 34] = [
     ("--tone-sky", "#5E81AC"),
 ];
 
-const NORD_DARK: [(&str, &str); 34] = [
+const NORD_DARK: [(&str, &str); 35] = [
     ("--paper", "#2E3440"),
     ("--parchment", "#3B4252"),
     ("--sand", "#434C5E"),
@@ -243,7 +243,7 @@ const NORD_DARK: [(&str, &str); 34] = [
     ("--tone-sky", "#81A1C1"),
 ];
 
-const GRUVBOX_LIGHT: [(&str, &str); 34] = [
+const GRUVBOX_LIGHT: [(&str, &str); 35] = [
     ("--paper", "#FBF1C7"),
     ("--parchment", "#EBDBB2"),
     ("--sand", "#D5C4A1"),
@@ -281,7 +281,7 @@ const GRUVBOX_LIGHT: [(&str, &str); 34] = [
     ("--tone-sky", "#076678"),
 ];
 
-const GRUVBOX_DARK: [(&str, &str); 34] = [
+const GRUVBOX_DARK: [(&str, &str); 35] = [
     ("--paper", "#282828"),
     ("--parchment", "#32302F"),
     ("--sand", "#3C3836"),
@@ -319,7 +319,7 @@ const GRUVBOX_DARK: [(&str, &str); 34] = [
     ("--tone-sky", "#83A598"),
 ];
 
-const SOLARIZED_LIGHT: [(&str, &str); 34] = [
+const SOLARIZED_LIGHT: [(&str, &str); 35] = [
     ("--paper", "#FDF6E3"),
     ("--parchment", "#EEE8D5"),
     ("--sand", "#E1DAC3"),
@@ -357,7 +357,7 @@ const SOLARIZED_LIGHT: [(&str, &str); 34] = [
     ("--tone-sky", "#268BD2"),
 ];
 
-const SOLARIZED_DARK: [(&str, &str); 34] = [
+const SOLARIZED_DARK: [(&str, &str); 35] = [
     ("--paper", "#002B36"),
     ("--parchment", "#073642"),
     ("--sand", "#0F4350"),
@@ -395,7 +395,7 @@ const SOLARIZED_DARK: [(&str, &str); 34] = [
     ("--tone-sky", "#268BD2"),
 ];
 
-const CATPPUCCIN_LIGHT: [(&str, &str); 34] = [
+const CATPPUCCIN_LIGHT: [(&str, &str); 35] = [
     ("--paper", "#EFF1F5"),
     ("--parchment", "#E6E9EF"),
     ("--sand", "#DCE0E8"),
@@ -433,7 +433,7 @@ const CATPPUCCIN_LIGHT: [(&str, &str); 34] = [
     ("--tone-sky", "#1E66F5"),
 ];
 
-const CATPPUCCIN_DARK: [(&str, &str); 34] = [
+const CATPPUCCIN_DARK: [(&str, &str); 35] = [
     ("--paper", "#1E1E2E"),
     ("--parchment", "#181825"),
     ("--sand", "#313244"),
