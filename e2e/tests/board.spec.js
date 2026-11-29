@@ -136,14 +136,26 @@ test.describe('Tandem serve browser suite', () => {
       await expect(sheet).toBeVisible();
       await expect(sheet).toContainText('Nothing in the log yet.');
 
-      await sheet.getByLabel('Add a comment').fill('Verified from the browser suite');
-      await sheet.getByRole('button', { name: 'Post' }).click();
+      const editor = sheet.locator('[data-comment-live]');
+      await expect(editor).toHaveAttribute('data-placeholder', 'Write a comment…');
+      await editor.click();
+      await page.keyboard.type('Verified from the browser suite');
+      // Plain Enter is the editor's own: a new line, nothing posts.
+      await page.keyboard.press('Enter');
+      await expect(page.locator('.sheet__comment')).toHaveCount(0);
+      await page.keyboard.type('second line');
+      await page.keyboard.press('ControlOrMeta+Enter');
 
       await expect(page.locator('.sheet__comment')).toContainText('Verified from the browser suite');
+      await expect(page.locator('.sheet__comment')).toContainText('second line');
+      // The box is empty and focused after the post; the chord on it posts nothing.
+      await expect(sheet.locator('[data-comment-live]')).toBeFocused();
+      await page.keyboard.press('ControlOrMeta+Enter');
+      await expect(page.locator('.sheet__comment')).toHaveCount(1);
 
       const comments = JSON.parse(srv.cli(['ticket', 'comment', 'list', '--id', srv.ticket.ref]));
       expect(comments.comments).toHaveLength(1);
-      expect(comments.comments[0].body).toBe('Verified from the browser suite');
+      expect(comments.comments[0].body).toBe('Verified from the browser suite\nsecond line');
 
       await testInfo.attach('end-state', {
         body: await page.screenshot({ fullPage: true }),

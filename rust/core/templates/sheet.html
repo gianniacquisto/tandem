@@ -138,11 +138,11 @@
           {% for label in filters.labels %}<input type="hidden" name="board_label" value="{{ label }}">{% endfor %}
           <input type="hidden" name="board_assignee" value="{{ filters.assignee }}">
           <input type="hidden" name="board_text" value="{{ filters.text }}">
-          <label class="sheet__addition">
-            <span class="sheet__fact-label">Add a comment</span>
-            <textarea class="sheet__addition-field" name="body" aria-label="Add a comment"
-                      rows="3" placeholder="Write a comment…"></textarea>
-          </label>
+          <div class="sheet__addition">
+            <label class="sheet__fact-label" for="sheet-comment-store">Add a comment</label>
+            <textarea class="sheet__addition-store" id="sheet-comment-store" name="body" aria-label="Add a comment" rows="3" hidden>{{ comment_draft }}</textarea>
+            <div class="sheet__addition-field" data-live data-live-store="sheet-comment-store" data-live-final-newline="none" data-comment-live data-placeholder-unfocused data-placeholder="Write a comment…" aria-label="Add a comment"></div>
+          </div>
           {% if let Some(refusal) = comment_refusal %}
           <p class="sheet__refusal" role="alert">{{ refusal }}</p>
           {% endif %}
@@ -153,7 +153,7 @@
       </section>
 
       <footer class="sheet__footer">
-        <span class="sheet__hint">Changes save as you go · Enter posts a comment · Shift+Enter adds a line · Esc closes</span>
+        <span class="sheet__hint">Changes save as you go · Cmd/Ctrl+Enter posts a comment · Esc closes</span>
       </footer>
     </div>
   </div>
