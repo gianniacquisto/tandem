@@ -93,7 +93,7 @@ No message ever prints a secret's value.
 
 ## Connecting an agent
 
-An agent host needs the endpoint and, optionally, two headers. Ready-made settings for Claude Code and opencode are in the [README](../README.md#connect-your-agent).
+An agent host needs the endpoint and, optionally, two headers. Ready-made settings for Claude Code and opencode are in the [MCP reference](mcp.md#connect-your-agent).
 
 | Setting | Value |
 | --- | --- |

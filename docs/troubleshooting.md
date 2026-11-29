@@ -32,7 +32,7 @@ Then find the symptom below. Each entry gives the likely cause and the fix, and 
 | You see | Cause | Fix |
 | --- | --- | --- |
 | The agent has no Tandem tools | `tandem serve` is not running, or the agent host has the wrong URL | Start `tandem serve` and leave it running, check the port in the agent's MCP settings, and start a new agent session. The Claude Code plugin warns at session start when the server is down. |
-| The agent's writes are recorded as `human` | No `X-Tandem-Agent` header | Add the header to the agent's MCP settings. See [connect your agent](../README.md#connect-your-agent). |
+| The agent's writes are recorded as `human` | No `X-Tandem-Agent` header | Add the header to the agent's MCP settings. See [connect your agent](mcp.md#connect-your-agent). |
 | `/mcp` answers `400` | `X-Tandem-Agent` is not lowercase letters, digits and hyphens | Fix the name in the header. |
 | `/mcp` answers `401` | Token mode, and the token is missing, wrong or revoked | Send `Authorization: Bearer <token>`. A revoked personal token stays revoked: make a new one. |
 | `/mcp` answers `403` with a personal token | `X-Tandem-Agent` names someone other than the token's member | Remove the header: a personal token always writes as its member. |
