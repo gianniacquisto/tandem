@@ -2991,6 +2991,210 @@
   document.addEventListener('htmx:afterSwap', setUpNote);
 })();
 
+// MARK: - Hide and resize the Notes panes (TAN-958)
+//
+// The `panes` cookie holds the tree's hidden state and both widths; the server
+// reads it and draws `--pane-w` and `.notes--tree-shut` on the first paint, so
+// this script only changes the layout in answer to an act and writes the
+// cookie. Relations' open state stays in the `relations` cookie: hiding it
+// from its grip clicks its own close button.
+(function () {
+  var LIMITS = { tree: [180, 480, 260], relations: [200, 520, 280] };
+  var SNAP = 120;
+  var drag = null;
+
+  function paneOf(kind) {
+    return document.getElementById(kind === 'tree' ? 'notes-tree' : 'relations');
+  }
+
+  function clamp(kind, width) {
+    return Math.max(LIMITS[kind][0], Math.min(LIMITS[kind][1], Math.round(width)));
+  }
+
+  function stored() {
+    var state = window.tandem.uiState.read('panes');
+    if (!state || typeof state !== 'object') state = {};
+    if (!state.tree || typeof state.tree !== 'object') state.tree = {};
+    if (!state.relations || typeof state.relations !== 'object') state.relations = {};
+    return state;
+  }
+
+  // Writes one pane's fields into the cookie; a null width forgets the width.
+  function save(kind, fields) {
+    var state = stored();
+    Object.keys(fields).forEach(function (key) {
+      if (fields[key] === null) delete state[kind][key];
+      else state[kind][key] = fields[key];
+    });
+    window.tandem.uiState.write('panes', state);
+  }
+
+  function gripOf(kind) {
+    return document.querySelector('[data-pane-grip="' + kind + '"]');
+  }
+
+  function show(kind, width) {
+    var pane = paneOf(kind);
+    if (!pane) return;
+    if (width === null) pane.style.removeProperty('--pane-w');
+    else pane.style.setProperty('--pane-w', width + 'px');
+    var grip = gripOf(kind);
+    if (grip) grip.setAttribute('aria-valuenow', String(width === null ? LIMITS[kind][2] : width));
+  }
+
+  function setTree(shut) {
+    var notes = document.querySelector('.notes');
+    if (!notes) return;
+    notes.classList.toggle('notes--tree-shut', shut);
+    var hide = document.querySelector('[data-tree-hide]');
+    var showButton = document.querySelector('[data-tree-show]');
+    if (hide) hide.setAttribute('aria-expanded', shut ? 'false' : 'true');
+    if (showButton) showButton.setAttribute('aria-expanded', shut ? 'false' : 'true');
+    save('tree', { shut: shut });
+  }
+
+  function treeShut() {
+    var notes = document.querySelector('.notes');
+    return !!notes && notes.classList.contains('notes--tree-shut');
+  }
+
+  function hidePane(kind) {
+    if (kind === 'tree') {
+      setTree(true);
+      var button = document.querySelector('[data-tree-show]');
+      if (button) button.focus();
+    } else {
+      var close = document.querySelector('[data-relations-close]');
+      if (close) close.click();
+    }
+  }
+
+  function currentWidth(kind) {
+    var pane = paneOf(kind);
+    return pane ? pane.offsetWidth : LIMITS[kind][2];
+  }
+
+  function endDrag(grip, hide) {
+    if (!drag) return;
+    var kind = drag.kind;
+    var pane = paneOf(kind);
+    grip.classList.remove('pane-grip--drag', 'pane-grip--snap');
+    if (pane) pane.classList.remove('pane--snap');
+    document.body.classList.remove('pane-dragging');
+    if (hide) {
+      // The pane hides and keeps the width it had before the drag.
+      show(kind, drag.start);
+      save(kind, { width: drag.start });
+      drag = null;
+      hidePane(kind);
+    } else {
+      save(kind, { width: drag.width });
+      drag = null;
+    }
+  }
+
+  document.addEventListener('pointerdown', function (event) {
+    var grip = event.target.closest && event.target.closest('[data-pane-grip]');
+    if (!grip || (event.button !== undefined && event.button > 0)) return;
+    var kind = grip.getAttribute('data-pane-grip');
+    event.preventDefault();
+    if (grip.setPointerCapture) {
+      try { grip.setPointerCapture(event.pointerId); } catch (error) { /* the pointer is gone */ }
+    }
+    var start = clamp(kind, currentWidth(kind));
+    drag = { kind: kind, x: event.clientX, start: start, width: start, snap: false };
+    grip.classList.add('pane-grip--drag');
+    document.body.classList.add('pane-dragging');
+  });
+
+  document.addEventListener('pointermove', function (event) {
+    if (!drag) return;
+    var grip = gripOf(drag.kind);
+    var pane = paneOf(drag.kind);
+    if (!grip || !pane) return;
+    var delta = event.clientX - drag.x;
+    var raw = drag.start + (drag.kind === 'tree' ? delta : -delta);
+    drag.snap = raw < SNAP;
+    drag.width = clamp(drag.kind, raw);
+    show(drag.kind, drag.width);
+    grip.classList.toggle('pane-grip--snap', drag.snap);
+    pane.classList.toggle('pane--snap', drag.snap);
+  });
+
+  document.addEventListener('pointerup', function (event) {
+    if (!drag) return;
+    var grip = gripOf(drag.kind);
+    if (grip && grip.releasePointerCapture) {
+      try { grip.releasePointerCapture(event.pointerId); } catch (error) { /* already released */ }
+    }
+    if (grip) endDrag(grip, drag.snap);
+    else drag = null;
+  });
+
+  document.addEventListener('pointercancel', function () {
+    if (!drag) return;
+    var grip = gripOf(drag.kind);
+    if (grip) endDrag(grip, false);
+    else drag = null;
+  });
+
+  document.addEventListener('dblclick', function (event) {
+    var grip = event.target.closest && event.target.closest('[data-pane-grip]');
+    if (!grip) return;
+    var kind = grip.getAttribute('data-pane-grip');
+    show(kind, null);
+    save(kind, { width: null });
+  });
+
+  document.addEventListener('keydown', function (event) {
+    var grip = event.target.closest && event.target.closest('[data-pane-grip]');
+    if (!grip) return;
+    var kind = grip.getAttribute('data-pane-grip');
+    var step = event.shiftKey ? 40 : 10;
+    var width = currentWidth(kind);
+    var next = null;
+    // Relations' edge is on its left: Left widens it.
+    var grow = kind === 'tree' ? 'ArrowRight' : 'ArrowLeft';
+    var shrink = kind === 'tree' ? 'ArrowLeft' : 'ArrowRight';
+    if (event.key === grow) next = width + step;
+    else if (event.key === shrink) next = width - step;
+    else if (event.key === 'Home') next = LIMITS[kind][0];
+    else if (event.key === 'End') next = LIMITS[kind][1];
+    else if (event.key === 'Enter') {
+      event.preventDefault();
+      hidePane(kind);
+      return;
+    }
+    if (next === null) return;
+    event.preventDefault();
+    next = clamp(kind, next);
+    show(kind, next);
+    save(kind, { width: next });
+  });
+
+  // Ctrl+\ (Cmd+\ on a Mac) toggles the tree anywhere on the Notes page, in
+  // the capture phase so the editor cannot swallow it.
+  document.addEventListener('keydown', function (event) {
+    var isBackslash = event.key === '\\' || event.code === 'Backslash';
+    if (!isBackslash || !(event.ctrlKey || event.metaKey) || event.altKey) return;
+    if (!document.querySelector('.notes')) return;
+    event.preventDefault();
+    setTree(!treeShut());
+  }, true);
+
+  document.addEventListener('click', function (event) {
+    var target = event.target;
+    if (!target.closest) return;
+    if (target.closest('[data-tree-hide]')) {
+      hidePane('tree');
+    } else if (target.closest('[data-tree-show]')) {
+      setTree(false);
+      var hide = document.querySelector('[data-tree-hide]');
+      if (hide) hide.focus();
+    }
+  });
+})();
+
 // MARK: - The Relations pane beside a note
 //
 // The open pane and each section's open state live in the `relations` cookie
