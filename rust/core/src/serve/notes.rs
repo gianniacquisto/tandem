@@ -243,6 +243,13 @@ struct NotesView {
     /// The pane stored shut (TAN-886): the wide layout hides it, the toggle
     /// says so; a narrow drawer ignores it and starts shut as before.
     relations_shut: bool,
+    /// The panes cookie (TAN-958): the tree stored hidden, and each pane's
+    /// stored width (`None` draws the default) with the value its grip announces.
+    tree_shut: bool,
+    tree_width: Option<u32>,
+    tree_now: u32,
+    relations_width: Option<u32>,
+    relations_now: u32,
     /// The stored open state of the Backlinks and Tickets sections.
     backlinks_open: bool,
     tickets_open: bool,
@@ -549,6 +556,7 @@ fn render_notes(
     fold_state: Option<&ui_state::TreeState>,
     tabs_cookie: Option<&ui_state::TabsState>,
     relations: Option<&ui_state::RelationsState>,
+    panes: Option<&ui_state::PanesState>,
 ) -> Result<NotesView, String> {
     let graph_view = field(params, "view") == "graph";
     let mut path = params
@@ -969,6 +977,7 @@ fn render_notes(
     // The stored sections (TAN-886) are drawn as the server reads them; a kind
     // the map does not name keeps the template's default.
     let relations = relations.cloned().unwrap_or_default();
+    let panes = panes.cloned().unwrap_or_default();
     for section in &mut sections {
         section.open = relations.section_open(section.key, section.open);
     }
@@ -1060,6 +1069,11 @@ fn render_notes(
         label_page,
         relations_count,
         relations_shut: !relations.open,
+        tree_shut: panes.tree_shut(),
+        tree_width: panes.tree_width(),
+        tree_now: panes.tree_width().unwrap_or(260),
+        relations_width: panes.relations_width(),
+        relations_now: panes.relations_width().unwrap_or(280),
         backlinks_open,
         tickets_open,
         recovery_count: recoveries.len(),
@@ -1127,6 +1141,8 @@ fn notes_response(
         ui_state::read(headers, &context.ui_cookie(), "tabs");
     let stored_relations: Option<ui_state::RelationsState> =
         ui_state::read(headers, &context.ui_cookie(), "relations");
+    let stored_panes: Option<ui_state::PanesState> =
+        ui_state::read(headers, &context.ui_cookie(), "panes");
     let view = match render_notes(
         context,
         params,
@@ -1136,6 +1152,7 @@ fn notes_response(
         tree.as_ref(),
         stored_tabs.as_ref(),
         stored_relations.as_ref(),
+        stored_panes.as_ref(),
     ) {
         Ok(view) => view,
         Err(error) => {

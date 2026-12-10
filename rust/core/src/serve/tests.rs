@@ -10930,6 +10930,40 @@ async fn the_relations_cookie_draws_the_pane_and_its_sections_on_the_first_paint
 }
 
 #[tokio::test]
+async fn the_panes_cookie_draws_the_tree_and_widths_on_the_first_paint() {
+    let _serial = ONE_AT_A_TIME.lock().await;
+    let sandbox = Sandbox::new("ui-cookie-panes");
+    let store = sandbox.store();
+    let _board = setup_board(&store);
+    let notes = vault(&store);
+    notes.create("Index.md").expect("the note is created");
+    let app = router(context(store));
+    let uri = "/notes?path=Index.md";
+
+    let (_, _, body) = send(&app, notes_get_with_cookie(uri, "", false)).await;
+    assert!(!body.contains("notes--tree-shut"), "no cookie, tree shown");
+    assert!(!body.contains("--pane-w"), "no cookie, no inline width");
+
+    let shut = "tandem_7700_panes=%7B%22tree%22%3A%7B%22shut%22%3Atrue%7D%7D";
+    let (_, _, body) = send(&app, notes_get_with_cookie(uri, shut, false)).await;
+    assert!(body.contains("notes--tree-shut"), "{body}");
+    assert!(!body.contains("--pane-w"), "no width stored");
+
+    let widths = "tandem_7700_panes=%7B%22tree%22%3A%7B%22width%22%3A320%7D%2C%22relations%22%3A%7B%22width%22%3A9000%7D%7D";
+    let (_, _, body) = send(&app, notes_get_with_cookie(uri, widths, false)).await;
+    assert!(!body.contains("notes--tree-shut"));
+    assert!(body.contains("style=\"--pane-w: 320px\""), "{body}");
+    assert!(
+        body.contains("style=\"--pane-w: 520px\""),
+        "clamped: {body}"
+    );
+
+    let damaged = "tandem_7700_panes=%7Bnot-json";
+    let (_, _, body) = send(&app, notes_get_with_cookie(uri, damaged, false)).await;
+    assert!(!body.contains("notes--tree-shut") && !body.contains("--pane-w"));
+}
+
+#[tokio::test]
 async fn the_tree_cookie_draws_the_folds_on_the_first_paint() {
     let _serial = ONE_AT_A_TIME.lock().await;
     let sandbox = Sandbox::new("ui-cookie-tree");
