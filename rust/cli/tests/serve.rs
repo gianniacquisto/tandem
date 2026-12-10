@@ -1279,7 +1279,7 @@ fn serve_start_migrates_an_older_home_before_the_first_request() {
         .output()
         .expect("doctor runs");
     let report = String::from_utf8_lossy(&output.stdout);
-    assert!(report.contains("store schema v17"), "{report}");
+    assert!(report.contains("store schema v18"), "{report}");
     assert!(
         home.join("tandem.db.bak").exists(),
         "the pre-image is rolled"
@@ -1306,7 +1306,7 @@ fn serve_migrates_before_it_prints_listening() {
         .output()
         .expect("doctor runs");
     let report = String::from_utf8_lossy(&output.stdout);
-    assert!(report.contains("store schema v17"), "{report}");
+    assert!(report.contains("store schema v18"), "{report}");
 }
 
 #[test]
@@ -1328,4 +1328,152 @@ fn serve_on_a_taken_port_leaves_an_older_home_alone() {
     assert!(!output.status.success(), "the bind failure exits non-zero");
     assert_eq!(fs::read(home.join("tandem.db")).unwrap(), before);
     assert!(!home.join("tandem.db.bak").exists());
+}
+
+// TAN-906: single sign-on's start-up refusals (ADR 0058). Each exits 2 before
+// binding, names the variable, and never prints a value.
+
+const SSO_SECRET: &str = "a-test-client-secret-not-a-real-one";
+
+/// A token-mode serve with the given environment, which must refuse.
+fn sso_refusal(extra: &[(&str, &str)], host: &str, origin: Option<&str>) -> (Option<i32>, String) {
+    let sandbox = Sandbox::new("sso-refusal");
+    let mut command = sandbox.command();
+    command
+        .args(["serve", "--host", host, "--port", "0"])
+        .env("TANDEM_TOKEN", "t".repeat(32))
+        .env_remove("TANDEM_PUBLIC_ORIGIN")
+        .env_remove("TANDEM_OPERATOR_KEY")
+        .stdin(Stdio::null());
+    for variable in [
+        "TANDEM_SSO_GOOGLE_CLIENT_ID",
+        "TANDEM_SSO_GOOGLE_CLIENT_SECRET",
+        "TANDEM_SSO_OIDC_ISSUER",
+        "TANDEM_SSO_OIDC_CLIENT_ID",
+        "TANDEM_SSO_OIDC_CLIENT_SECRET",
+        "TANDEM_SSO_SESSION_DAYS",
+    ] {
+        command.env_remove(variable);
+    }
+    if let Some(origin) = origin {
+        command.env("TANDEM_PUBLIC_ORIGIN", origin);
+    }
+    for (name, value) in extra {
+        command.env(name, value);
+    }
+    let output = command.output().expect("the binary runs");
+    (
+        output.status.code(),
+        String::from_utf8_lossy(&output.stderr).to_string(),
+    )
+}
+
+fn assert_sso_refused(extra: &[(&str, &str)], host: &str, origin: Option<&str>, variable: &str) {
+    let (code, stderr) = sso_refusal(extra, host, origin);
+    assert_eq!(code, Some(2), "{stderr}");
+    assert!(stderr.contains(variable), "wanted {variable} in {stderr}");
+    for (_, value) in extra {
+        // A value too short to tell apart from the message's own numbers is not
+        // checked; the secrets and the issuer are.
+        assert!(
+            value.len() < 5 || !stderr.contains(value),
+            "no value is echoed: {stderr}"
+        );
+    }
+    assert!(!stderr.contains(&"t".repeat(32)), "{stderr}");
+}
+
+const GOOGLE: [(&str, &str); 2] = [
+    ("TANDEM_SSO_GOOGLE_CLIENT_ID", "gid-test.example"),
+    ("TANDEM_SSO_GOOGLE_CLIENT_SECRET", SSO_SECRET),
+];
+
+#[test]
+fn serve_refuses_half_a_provider_pair() {
+    assert_sso_refused(
+        &[("TANDEM_SSO_GOOGLE_CLIENT_ID", "gid-test.example")],
+        "0.0.0.0",
+        Some(PUBLIC_ORIGIN),
+        "TANDEM_SSO_GOOGLE_CLIENT_SECRET",
+    );
+    assert_sso_refused(
+        &[
+            ("TANDEM_SSO_OIDC_ISSUER", "https://idp.example"),
+            ("TANDEM_SSO_OIDC_CLIENT_SECRET", SSO_SECRET),
+        ],
+        "0.0.0.0",
+        Some(PUBLIC_ORIGIN),
+        "TANDEM_SSO_OIDC_CLIENT_ID",
+    );
+}
+
+#[test]
+fn serve_refuses_a_provider_outside_token_mode_or_without_a_public_origin() {
+    // Loopback is not token mode.
+    let (code, stderr) = sso_refusal(&GOOGLE, "127.0.0.1", None);
+    assert_eq!(code, Some(2), "{stderr}");
+    assert!(stderr.contains("TANDEM_SSO_GOOGLE_CLIENT_ID"), "{stderr}");
+    assert!(!stderr.contains(SSO_SECRET), "{stderr}");
+    assert_sso_refused(&GOOGLE, "0.0.0.0", None, "TANDEM_PUBLIC_ORIGIN");
+}
+
+#[test]
+fn serve_refuses_an_issuer_that_is_not_https_a_secret_that_is_the_token_and_bad_session_days() {
+    let oidc = |issuer: &'static str| {
+        [
+            ("TANDEM_SSO_OIDC_ISSUER", issuer),
+            ("TANDEM_SSO_OIDC_CLIENT_ID", "cid-test"),
+            ("TANDEM_SSO_OIDC_CLIENT_SECRET", SSO_SECRET),
+        ]
+    };
+    assert_sso_refused(
+        &oidc("http://idp.example"),
+        "0.0.0.0",
+        Some(PUBLIC_ORIGIN),
+        "TANDEM_SSO_OIDC_ISSUER",
+    );
+    // The secret is the owner token itself.
+    let token = "t".repeat(32);
+    let same: Vec<(&str, &str)> = vec![
+        ("TANDEM_SSO_GOOGLE_CLIENT_ID", "gid-test.example"),
+        ("TANDEM_SSO_GOOGLE_CLIENT_SECRET", token.as_str()),
+    ];
+    let (code, stderr) = sso_refusal(&same, "0.0.0.0", Some(PUBLIC_ORIGIN));
+    assert_eq!(code, Some(2), "{stderr}");
+    assert!(
+        stderr.contains("TANDEM_SSO_GOOGLE_CLIENT_SECRET"),
+        "{stderr}"
+    );
+    assert!(!stderr.contains(&token), "{stderr}");
+    // The secret is the operator key.
+    let key = "k".repeat(32);
+    let sandbox = Sandbox::new("sso-operator-key");
+    let output = sandbox
+        .command()
+        .args(["serve", "--host", "0.0.0.0", "--port", "0"])
+        .env("TANDEM_TOKEN", "t".repeat(32))
+        .env("TANDEM_OPERATOR_KEY", &key)
+        .env("TANDEM_PUBLIC_ORIGIN", PUBLIC_ORIGIN)
+        .env("TANDEM_SSO_GOOGLE_CLIENT_ID", "gid-test.example")
+        .env("TANDEM_SSO_GOOGLE_CLIENT_SECRET", &key)
+        .stdin(Stdio::null())
+        .output()
+        .expect("the binary runs");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(2), "{stderr}");
+    assert!(
+        stderr.contains("TANDEM_SSO_GOOGLE_CLIENT_SECRET"),
+        "{stderr}"
+    );
+    assert!(!stderr.contains(&key), "{stderr}");
+    for days in ["0", "31", "soon"] {
+        let mut extra = GOOGLE.to_vec();
+        extra.push(("TANDEM_SSO_SESSION_DAYS", days));
+        assert_sso_refused(
+            &extra,
+            "0.0.0.0",
+            Some(PUBLIC_ORIGIN),
+            "TANDEM_SSO_SESSION_DAYS",
+        );
+    }
 }

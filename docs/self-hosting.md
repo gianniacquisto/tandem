@@ -103,6 +103,54 @@ The agent then works on the board as that person, and its writes record their na
 
 A token's name is 1 to 60 characters on one line, and a person holds at most 20 live tokens. A lost token is revoked and replaced, never shown again. A revoked token stops on the next request, answering `401` with "This token has been revoked or does not exist."
 
+## Single sign-on
+
+Instead of handing out sign-in keys, you can let people sign in with an account they already have: Google for a family or a small team, or your company's identity provider (Okta, Entra, Google Workspace, Keycloak, Authentik) for an organisation. It is optional, and with no provider set up nothing on this page changes and the server makes no outbound call.
+
+With a provider configured, the login page shows a **Sign in to Tandem** heading and one tile per provider, and nothing else. `POST /login` answers `404`, so the token form is gone, and the People screen issues no sign-in keys. People are still added by an admin, by **email**: the first time they sign in through the provider with that verified email, the provider's account is linked to their entry, and later sign-ins match on the account, not the email. The owner token still works on `/mcp` and for the owner link; personal `tdm_` tokens are unchanged. A provider sign-in lasts at most `TANDEM_SSO_SESSION_DAYS` (7 by default, up to 30), and a browser already signed in stays signed in until its own session ends.
+
+### What you need
+
+- A public `https://` address for the board, with a TLS terminator or a tunnel in front of `tandem serve`, and `TANDEM_PUBLIC_ORIGIN` set to it ([reverse proxy](reverse-proxy.md)). The provider sends the browser back to `<that address>/login/sso/<provider>/callback`, so the address must be the one people use.
+- Token mode, as on the rest of this page: a non-loopback `--host` and `TANDEM_TOKEN`.
+- A client registered with the provider. The client secret is a separate secret: it must differ from `TANDEM_TOKEN` and the operator key.
+
+### Google
+
+1. In the [Google Cloud console](https://console.cloud.google.com/apis/credentials), create an **OAuth client ID** of type **Web application**. In the consent screen ask only for the scopes `openid`, `email` and `profile`: Tandem asks for no more, and reads no Google data.
+2. Add the **authorized redirect URI** `https://board.example.com/login/sso/google/callback` (your own address).
+3. Start the server with the client's id and secret:
+
+   ```sh
+   TANDEM_TOKEN=... TANDEM_PUBLIC_ORIGIN=https://board.example.com \
+   TANDEM_SSO_GOOGLE_CLIENT_ID=... TANDEM_SSO_GOOGLE_CLIENT_SECRET=... \
+   tandem serve --host 0.0.0.0
+   ```
+
+   Put the secret in the service's environment file, never in a flag or shell history. The server exits `2`, naming the variable, if the pair is half set or anything in [the start-up refusals](configuration.md#start-up-refusals) applies.
+
+A Google client left in **Testing** only lets the test users you list sign in; publish it to **In production** for everyone you add.
+
+### A company provider (OpenID Connect)
+
+Register a web client with the provider, with the redirect URI `https://board.example.com/login/sso/oidc/callback` and the scopes `openid email profile`, then set the issuer, the client id and the secret:
+
+```sh
+TANDEM_SSO_OIDC_ISSUER=https://idp.example.com/realms/main \
+TANDEM_SSO_OIDC_CLIENT_ID=... TANDEM_SSO_OIDC_CLIENT_SECRET=...
+```
+
+The issuer is the `issuer` value in the provider's `<issuer>/.well-known/openid-configuration` document, written exactly as it is there: the server fetches that document and refuses the sign-in if its `issuer` differs from yours. The ID token must be signed `RS256` or `ES256` and carry a verified `email`. The login page draws this provider's tile as **SSO**. Google and a company provider can be set together, and the page then shows both tiles.
+
+### Bootstrap and adding people
+
+1. Start the server with the provider variables. No sign-in key can reach the owner now, so use the [owner link](cli.md#owner-link): on the server host run `tandem-cli owner-link --origin https://board.example.com` and open the link. Press **Sign in as owner**.
+2. Open `https://board.example.com/people`, and add the first person: their **email** and the role **admin**. Leave the name empty to use the part of the email before the `@`. The page confirms they can now sign in with the configured providers, and shows no key.
+3. Sign out. The login page shows the tile; click it, sign in at the provider with that email, and you land on the board as yourself. Your writes carry your name.
+4. Add the rest of the team the same way. A person added with no email shows **Cannot sign in yet: add their email.**; set it on their page. A person who signs in with an email nobody added sees "That account cannot sign in here. Ask an admin of this workspace to add you."
+
+Changing a person's email does not unlink the account already linked; removing the person does, and ends their sessions at once. Recovery is the owner link, as in [Recovery](#recovery). See [ADR 0058](adr/0058-single-sign-on-and-the-owner-link.md) for the decision and what the server does and does not trust.
+
 ## Run it as a service
 
 Keep the token out of the unit file and out of shell history: put it in a file only the service user can read. A systemd example, with the home in `/var/lib/tandem`:

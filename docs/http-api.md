@@ -20,7 +20,7 @@ What a request needs depends on how the server was started ([configuration](conf
 | --- | --- | --- |
 | Loopback | the default `--host 127.0.0.1` | Nothing. The machine is trusted. |
 | Open | a non-loopback `--host` and `--allow-unauthenticated` | Nothing. Only for a network you trust. |
-| Token | a non-loopback `--host` and `TANDEM_TOKEN` | `Authorization: Bearer <credential>`, or a browser session cookie from `/login`, on every route but `/health`, `/login`, `/login/owner` and the static assets. |
+| Token | a non-loopback `--host` and `TANDEM_TOKEN` | `Authorization: Bearer <credential>`, or a browser session cookie from `/login`, on every route but `/health`, `/login`, `/login/owner`, `/login/sso/...` and the static assets. |
 
 In token mode, the credential decides what the request may do. The owner token (`TANDEM_TOKEN`) may do everything. In [team mode](self-hosting.md), a member signs in a browser with a sign-in key (`tdk_...`), and gives their agent a personal token (`tdm_...`):
 
@@ -33,6 +33,17 @@ In token mode, the credential decides what the request may do. The owner token (
 | Operator key | no: `/operator/v1` only | no | no | no | no |
 
 A request without a valid credential answers `401`; a valid credential without the permission answers `403`.
+
+### Single sign-on routes
+
+With a provider configured ([configuration](configuration.md#single-sign-on)), two public routes carry the sign-in. They are for a browser, not a script, and they answer `404` in every other case: outside token mode, for a provider that is not configured, and for anything but `google` and `oidc`.
+
+| Route | Method | What it does |
+| --- | --- | --- |
+| `/login/sso/{provider}` | `GET` | Sends the browser (`303`) to the provider's authorization endpoint, with a `state`, a `nonce` and a PKCE challenge kept in a short-lived `__Host-tandem_sso` cookie. `?next=` is a same-origin return path. |
+| `/login/sso/{provider}/callback` | `GET` | The address the provider returns to. A checked sign-in of a person the workspace holds opens a session and answers `303` to the return path. A cancel returns to `/login` with a notice; an unknown person is answered `403`; any other failure answers the login page with "Signing in did not work. Try again." and no session. |
+
+With a provider configured, `POST /login` answers `404`: the login page is the provider tiles alone. Personal `tdm_` tokens on `/mcp` are unchanged.
 
 ## Common rules
 

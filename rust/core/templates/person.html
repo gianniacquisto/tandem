@@ -6,9 +6,26 @@
     {%- if let Some(notice) = notice %}{{ notice }}{% endif -%}
   </p>
   <p class="people__lead">{{ role_label }}. Last signed in: {{ last_seen }}.</p>
+  {%- if sso && email.is_empty() %}
+  <p class="people__reason">Cannot sign in yet: add their email.</p>
+  {%- endif %}
+  <form class="people__form" method="post" action="/people/{{ name }}/email">
+    <label class="people__label" for="person-email">Email</label>
+    <input class="people__input" id="person-email" type="email" name="email" value="{{ email }}" autocomplete="off"
+      placeholder="ana@example.com"
+      {%- if email_error.is_some() %} autofocus aria-invalid="true" aria-describedby="person-email-hint person-email-error"{% else %} aria-describedby="person-email-hint"{% endif %}>
+    <p class="people__hint" id="person-email-hint">Changing the email does not unlink a sign-in already linked. Removing the person does. Leave it empty to remove the email.</p>
+    {%- if let Some(error) = email_error %}
+    <p class="people__error" id="person-email-error">{{ error }}</p>
+    {%- endif %}
+    <button class="people__button people__button--primary" type="submit">Save email</button>
+  </form>
+  <p class="people__lead">Linked sign-ins: {% if providers.is_empty() %}none yet{% else %}{% for provider in providers %}{% if !loop.first %}, {% endif %}{{ provider }}{% endfor %}{% endif %}.</p>
+  {%- if !sso %}
   <p class="people__row">
     <a class="people__button" href="/people/{{ name }}/key">Reissue sign-in key</a>
   </p>
+  {%- endif %}
   <h2 class="people__subtitle">Personal tokens</h2>
   {%- if tokens.is_empty() %}
   <p class="people__empty">No live personal tokens.</p>

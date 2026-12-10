@@ -30,12 +30,12 @@
         "ok": true
       },
       {
-        "detail": "33 page(s) of 4096 bytes, 0 free; WAL 0 bytes",
+        "detail": "37 page(s) of 4096 bytes, 0 free; WAL 0 bytes",
         "name": "space",
         "ok": true
       },
       {
-        "detail": "binary 2.0.0; this build writes schema v17; store schema v17",
+        "detail": "binary 2.0.0; this build writes schema v18; store schema v18",
         "name": "versions",
         "ok": true
       },

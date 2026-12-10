@@ -10,6 +10,7 @@
     <link rel="stylesheet" href="{{ assets.app_css }}">
   </head>
   <body class="login">
+    {%- if tiles.is_empty() %}
     <main class="login__card">
       <h1 class="login__wordmark">Tandem</h1>
       {%- if let Some(warning) = warning %}
@@ -30,5 +31,29 @@
         <button class="login__submit" type="submit">Sign in</button>
       </form>
     </main>
+    {%- else %}
+    <main class="login__sso">
+      <h1 class="login__heading">Sign in to Tandem</h1>
+      {%- if let Some(warning) = warning %}
+      <p class="banner login__notice" role="alert">{{ warning }}</p>
+      {%- endif %}
+      {%- if let Some(error) = error %}
+      <p class="banner login__notice" role="alert">{{ error }}</p>
+      {%- endif %}
+      {%- if let Some(notice) = notice %}
+      <p class="banner banner--notice login__notice" role="status">{{ notice }}</p>
+      {%- endif %}
+      <div class="login__tiles login__tiles--{{ tiles.len() }}">
+        {%- for tile in tiles %}
+        <a class="login__tile{% if tile.logo_only %} login__tile--logo{% endif %}" href="{{ tile.href }}" aria-label="Sign in with {{ tile.name }}">
+          {{ tile.logo|safe }}
+          {%- if !tile.logo_only %}
+          <span class="login__tile-name">{{ tile.name }}</span>
+          {%- endif %}
+        </a>
+        {%- endfor %}
+      </div>
+    </main>
+    {%- endif %}
   </body>
 </html>

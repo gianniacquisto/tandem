@@ -18,6 +18,8 @@ use axum::http::{HeaderMap, Request, StatusCode, header};
 use http_body_util::BodyExt;
 use tower::ServiceExt;
 
+mod sso_flow;
+
 use super::*;
 use crate::domain::{AddTicket, Board, Status};
 use crate::store::{Home, NewProject};
@@ -5745,6 +5747,10 @@ fn the_public_origin_normalizer_accepts_the_browser_forms_and_refuses_the_rest()
         ("https://ws.example.com:8443", "https://ws.example.com:8443"),
         ("https://203.0.113.5", "https://203.0.113.5"),
         ("https://[2001:DB8::1]:8443", "https://[2001:db8::1]:8443"),
+        // The one plain-http pair: a single sign-in test run at localhost.
+        ("http://localhost:8123", "http://localhost:8123"),
+        ("HTTP://LOCALHOST", "http://localhost"),
+        ("http://127.0.0.1:80", "http://127.0.0.1"),
     ];
     for (given, wanted) in accepted {
         assert_eq!(
@@ -5774,6 +5780,11 @@ fn the_public_origin_normalizer_accepts_the_browser_forms_and_refuses_the_rest()
         "https://w\u{e9}.example.com",
         "https://ws.example.com\\x",
         "https://ws%2eexample.com",
+        "http://localhost/path",
+        "http://localhost:0",
+        "http://localhost:x",
+        "http://localhost.example.com",
+        "http://[::1]:7700",
         "https://localhost",
         "https://127.0.0.1:7700",
         "https://[::1]",
@@ -6567,6 +6578,12 @@ const ROUTE_TABLE: &[(&str, &str, &str)] = &[
     ("GET", "/health", "/health"),
     ("GET", "/login", "/login"),
     ("POST", "/login", "/login"),
+    ("GET", "/login/sso/{provider}", "/login/sso/oidc"),
+    (
+        "GET",
+        "/login/sso/{provider}/callback",
+        "/login/sso/oidc/callback",
+    ),
     ("GET", "/login/owner", "/login/owner"),
     ("POST", "/login/owner", "/login/owner"),
     ("POST", "/logout", "/logout"),
@@ -6593,6 +6610,7 @@ const ROUTE_TABLE: &[(&str, &str, &str)] = &[
     ("GET", "/people/{name}/key", "/people/bob/key"),
     ("POST", "/people/{name}/key", "/people/bob/key"),
     ("POST", "/people/{name}/role", "/people/bob/role"),
+    ("POST", "/people/{name}/email", "/people/bob/email"),
     ("GET", "/people/{name}/remove", "/people/bob/remove"),
     ("POST", "/people/{name}/remove", "/people/bob/remove"),
     (
