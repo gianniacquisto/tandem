@@ -703,6 +703,78 @@ test.describe('Tandem serve browser suite', () => {
     }
   });
 
+  test('20. the Notes panes resize by their edge, keep their width on a reload with no shift, hide with Ctrl+\\ and by snapping, and a grip restores its default', async ({ page }, testInfo) => {
+    const srv = await startServer();
+    try {
+      const url = `${srv.baseURL}/notes?path=Index.md`;
+      await page.goto(url);
+      const tree = page.locator('#notes-tree');
+      const relations = page.locator('#relations');
+      const treeGrip = page.locator('.pane-grip--tree');
+      const relGrip = page.locator('.pane-grip--relations');
+      const width = async (locator) => Math.round((await locator.boundingBox()).width);
+      await expect(tree).toBeVisible();
+      expect(await width(tree)).toBe(260);
+      expect(await width(relations)).toBe(280);
+
+      // Drag the tree's edge right: the tree widens.
+      const hit = await treeGrip.locator('.pane-grip__hit').boundingBox();
+      const y = hit.y + 200;
+      await page.mouse.move(hit.x + 3, y);
+      await page.mouse.down();
+      for (let step = 1; step <= 6; step += 1) await page.mouse.move(hit.x + 3 + step * 15, y);
+      await page.mouse.up();
+      const dragged = await width(tree);
+      expect(dragged).toBeGreaterThan(300);
+      await expect(treeGrip).toHaveAttribute('aria-valuenow', String(dragged));
+
+      // A reload draws the same width on the first paint, from the response.
+      const response = await page.reload();
+      expect(await response.text()).toContain(`--pane-w: ${dragged}px`);
+      expect(await width(tree)).toBe(dragged);
+
+      // Ctrl+\ hides the tree and shows the button; again brings it back.
+      await page.locator('[data-live]').click();
+      await page.keyboard.press('ControlOrMeta+\\');
+      await expect(tree).toBeHidden();
+      await expect(page.locator('[data-tree-show]')).toBeVisible();
+      await page.reload();
+      await expect(tree).toBeHidden();
+      await page.locator('[data-tree-show]').click();
+      await expect(tree).toBeVisible();
+      expect(await width(tree)).toBe(dragged);
+
+      // The Relations grip widens with ArrowLeft.
+      await relGrip.focus();
+      await page.keyboard.press('ArrowLeft');
+      expect(await width(relations)).toBe(290);
+
+      // Dragging far past the minimum hides the tree and keeps its width.
+      const edge = await treeGrip.locator('.pane-grip__hit').boundingBox();
+      await page.mouse.move(edge.x + 3, y);
+      await page.mouse.down();
+      for (let step = 1; step <= 12; step += 1) await page.mouse.move(Math.max(2, edge.x + 3 - step * 40), y);
+      await expect(page.getByText('Release to hide').first()).toBeVisible();
+      await page.mouse.up();
+      await expect(tree).toBeHidden();
+      await page.locator('[data-tree-show]').click();
+      expect(await width(tree)).toBe(dragged);
+
+      // Double-click restores each default.
+      await treeGrip.locator('.pane-grip__hit').dblclick();
+      expect(await width(tree)).toBe(260);
+      await relGrip.locator('.pane-grip__hit').dblclick();
+      expect(await width(relations)).toBe(280);
+
+      await testInfo.attach('end-state', {
+        body: await page.screenshot({ fullPage: true }),
+        contentType: 'image/png',
+      });
+    } finally {
+      await srv.stop();
+    }
+  });
+
   test('18. a member signs in with a key, makes a token from the Account create row, sees it listed, revokes it through the confirm, and sees the empty state', async ({ page, browserName }, testInfo) => {
     test.skip(browserName === 'webkit', 'WebKit on Linux does not keep a Secure cookie over http://localhost');
     const srv = await startServer({ token: true });

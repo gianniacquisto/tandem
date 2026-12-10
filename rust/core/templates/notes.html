@@ -55,13 +55,14 @@
   </div>
   {% endif %}
 
-  <div class="notes">
-    <aside class="notes__tree" aria-label="Notes">
+  <div class="notes{% if tree_shut %} notes--tree-shut{% endif %}">
+    <aside class="notes__tree" id="notes-tree" aria-label="Notes"{% if let Some(width) = tree_width %} style="--pane-w: {{ width }}px"{% endif %}>
       <div class="tree__vault" data-drop-into="">
         <span class="tree__vault-name">Notes</span>
         <div class="tree__tools" role="group" aria-label="Tree">
           <button class="tree__tool" type="button" data-tree-action="expand" title="Expand all" aria-label="Expand all"><svg class="tree__icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 15 5 5 5-5"/><path d="m7 9 5-5 5 5"/></svg></button>
           <button class="tree__tool" type="button" data-tree-action="collapse" title="Collapse all" aria-label="Collapse all"><svg class="tree__icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 20 5-5 5 5"/><path d="m7 4 5 5 5-5"/></svg></button>
+          <button class="tree__tool" type="button" data-tree-hide title="Hide the notes tree (Ctrl+\)" aria-label="Hide the notes tree" aria-controls="notes-tree" aria-expanded="true"><svg class="tree__icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg></button>
         </div>
       </div>
       <form class="tree__daily" data-daily method="post" action="/notes/daily" hx-post="/notes/daily"
@@ -145,6 +146,9 @@
       </ul>
       {% endif %}
     </aside>
+    <div class="pane-grip pane-grip--tree" role="separator" aria-orientation="vertical" tabindex="0"
+         aria-label="Resize the notes tree" aria-controls="notes-tree" aria-valuemin="180" aria-valuemax="480"
+         aria-valuenow="{{ tree_now }}" data-pane-grip="tree"><span class="pane-grip__hit"></span><span class="pane-grip__tip" aria-hidden="true">Release to hide</span></div>
 
     <div class="notes__document">
       {% if !tabs.is_empty() %}
@@ -166,6 +170,8 @@
       {% endif %}
       <header class="notes__breadcrumb">
         <div class="notes__breadcrumb-inner">
+          <div class="notes__crumbs-wrap">
+          <button class="tree-show" type="button" data-tree-show title="Show the notes tree (Ctrl+\)" aria-label="Show the notes tree" aria-controls="notes-tree" aria-expanded="false"><svg class="tree__icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg></button>
           <nav class="notes__crumbs" aria-label="Breadcrumb">
             {% if graph.is_some() %}
             <span class="notes__crumb notes__crumb--current" aria-current="page">Graph</span>
@@ -177,6 +183,7 @@
             {% endfor %}
             {% endif %}
           </nav>
+          </div>
           <div class="seg" role="group" aria-label="Notes view">
             <a class="seg__item" data-view="note" href="{{ note_switch_href }}" hx-get="{{ note_switch_href }}"
                hx-target="#notes-root" hx-swap="outerHTML" hx-push-url="true"{% if graph.is_none() %} aria-current="page"{% endif %}>Note</a>
@@ -315,7 +322,10 @@
       {% endif %}
     </div>
     {% if note.is_some() || label_page.is_some() %}
-    <aside class="relations{% if relations_shut %} relations--shut{% endif %}" id="relations" aria-label="Relations" data-relations>
+    <aside class="relations{% if relations_shut %} relations--shut{% endif %}" id="relations" aria-label="Relations" data-relations{% if let Some(width) = relations_width %} style="--pane-w: {{ width }}px"{% endif %}>
+      <div class="pane-grip pane-grip--relations" role="separator" aria-orientation="vertical" tabindex="0"
+           aria-label="Resize the Relations pane" aria-controls="relations" aria-valuemin="200" aria-valuemax="520"
+           aria-valuenow="{{ relations_now }}" data-pane-grip="relations"><span class="pane-grip__hit"></span><span class="pane-grip__tip" aria-hidden="true">Release to hide</span></div>
       <header class="relations__head">
         <h2 class="relations__heading">Relations</h2>
         <button class="relations__close" type="button" data-relations-close aria-label="Close relations">&times;</button>

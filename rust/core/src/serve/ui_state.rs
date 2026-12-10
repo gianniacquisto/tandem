@@ -302,6 +302,81 @@ impl RelationsState {
     }
 }
 
+/// The narrowest and widest the notes tree may be, in px (TAN-958).
+pub(super) const TREE_WIDTH: (u32, u32) = (180, 480);
+/// The narrowest and widest the Relations pane may be, in px (TAN-958).
+pub(super) const RELATIONS_WIDTH: (u32, u32) = (200, 520);
+
+/// The `panes` state: `{"tree":{"shut":bool,"width":n},"relations":{"width":n}}`
+/// (TAN-958), every field optional. Relations' open or shut state stays in the
+/// `relations` cookie. A width is read as a number and clamped to its limits;
+/// a field of the wrong type reads as absent, so the pane keeps its default.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize, Serialize)]
+pub(super) struct PanesState {
+    #[serde(default, deserialize_with = "lenient")]
+    pub tree: TreePane,
+    #[serde(default, deserialize_with = "lenient")]
+    pub relations: RelationsPane,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Deserialize, Serialize)]
+pub(super) struct TreePane {
+    #[serde(default, deserialize_with = "lenient_bool")]
+    pub shut: Option<bool>,
+    #[serde(default, deserialize_with = "lenient_width")]
+    pub width: Option<f64>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Deserialize, Serialize)]
+pub(super) struct RelationsPane {
+    #[serde(default, deserialize_with = "lenient_width")]
+    pub width: Option<f64>,
+}
+
+fn lenient<'de, D, T>(deserializer: D) -> Result<T, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Default + for<'a> Deserialize<'a>,
+{
+    let value = serde_json::Value::deserialize(deserializer)?;
+    Ok(serde_json::from_value(value).unwrap_or_default())
+}
+
+fn lenient_bool<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<bool>, D::Error> {
+    Ok(serde_json::Value::deserialize(deserializer)?.as_bool())
+}
+
+fn lenient_width<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<f64>, D::Error> {
+    Ok(serde_json::Value::deserialize(deserializer)?
+        .as_f64()
+        .filter(|width| width.is_finite()))
+}
+
+fn clamp_width(width: Option<f64>, (min, max): (u32, u32)) -> Option<u32> {
+    // The clamp bounds the value, so the cast never sees a raw cookie number.
+    width.map(|width| width.round().clamp(f64::from(min), f64::from(max)) as u32)
+}
+
+impl PanesState {
+    pub(super) fn tree_shut(&self) -> bool {
+        self.tree.shut.unwrap_or(false)
+    }
+
+    /// The stored tree width in px, clamped, or `None` for the default.
+    pub(super) fn tree_width(&self) -> Option<u32> {
+        clamp_width(self.tree.width, TREE_WIDTH)
+    }
+
+    /// The stored Relations width in px, clamped, or `None` for the default.
+    pub(super) fn relations_width(&self) -> Option<u32> {
+        clamp_width(self.relations.width, RELATIONS_WIDTH)
+    }
+}
+
 /// One tab as the strip draws it: the note name, with its folder only where
 /// two tabs share a name.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -356,6 +431,60 @@ mod tests {
         assert_eq!(percent_decode("%ZZ"), None);
         assert_eq!(percent_decode("%C3"), None);
         assert_eq!(percent_decode("%2"), None);
+    }
+
+    #[test]
+    fn a_panes_cookie_round_trips() {
+        let state = PanesState {
+            tree: TreePane {
+                shut: Some(true),
+                width: Some(320.0),
+            },
+            relations: RelationsPane { width: Some(300.0) },
+        };
+        let line = set_cookie("tandem_1_", "panes", &state).unwrap();
+        let pair = line
+            .to_str()
+            .unwrap()
+            .split(';')
+            .next()
+            .unwrap()
+            .to_string();
+        let back: Option<PanesState> = read(&headers(&[&pair]), "tandem_1_", "panes");
+        assert_eq!(back, Some(state));
+    }
+
+    #[test]
+    fn a_pane_width_out_of_range_clamps_to_its_limit() {
+        let json = r#"{"tree":{"width":9000},"relations":{"width":-5}}"#;
+        let state: PanesState = serde_json::from_str(json).unwrap();
+        assert_eq!(state.tree_width(), Some(480));
+        assert_eq!(state.relations_width(), Some(200));
+        let low: PanesState = serde_json::from_str(r#"{"tree":{"width":10}}"#).unwrap();
+        assert_eq!(low.tree_width(), Some(180));
+    }
+
+    #[test]
+    fn a_damaged_or_foreign_panes_value_reads_as_absent() {
+        let damaged = headers(&["tandem_7_panes=%7Bnot-json"]);
+        assert!(read::<PanesState>(&damaged, "tandem_7_", "panes").is_none());
+        let other = headers(&["tandem_9_panes=%7B%7D"]);
+        assert!(read::<PanesState>(&other, "tandem_7_", "panes").is_none());
+        let wrong = r#"{"tree":{"shut":"yes","width":"wide"},"relations":7}"#;
+        let state: PanesState = serde_json::from_str(wrong).unwrap();
+        assert!(!state.tree_shut());
+        assert_eq!(state.tree_width(), None);
+        assert_eq!(state.relations_width(), None);
+    }
+
+    #[test]
+    fn an_absent_panes_field_keeps_the_default() {
+        let state: PanesState = serde_json::from_str(r#"{"tree":{"shut":true}}"#).unwrap();
+        assert!(state.tree_shut());
+        assert_eq!(state.tree_width(), None);
+        assert_eq!(state.relations_width(), None);
+        let empty: PanesState = serde_json::from_str("{}").unwrap();
+        assert!(!empty.tree_shut());
     }
 
     #[test]
