@@ -1248,7 +1248,37 @@
   }
 
   // Bold, italic, strike, code, wikilinks and links inside one line.
-  var INLINE = /(`[^`\n]+`)|(\*\*[^*\n]+\*\*)|(~~[^~\n]+~~)|(\*[^*\n]+\*)|(\b_[^_\n]+_\b)|(\[\[[^\]\n]+\]\])|(\[[^\]\n]+\]\([^)\n]+\))/g;
+  var INLINE = /(`[^`\n]+`)|(\*\*[^*\n]+\*\*)|(~~[^~\n]+~~)|(\*[^*\n]+\*)|(\b_[^_\n]+_\b)|(\[\[[^\]\n]+\]\])|(\[[^\]\n]+\]\([^)\n]+\))|(\b(?:https?:\/\/|www\.)[^\s<]*[^\s<.,;:!?)])/g;
+
+  // A link the editor may open: http, https, mailto, or a bare www. host.
+  function openableHref(href) {
+    href = href.trim();
+    if (/^www\./i.test(href)) return 'http://' + href;
+    return /^(https?|mailto):/i.test(href) ? href : null;
+  }
+
+  function hrefAttr(href) {
+    var open = openableHref(href);
+    return open === null ? '' : ' data-href="' + esc(open).replace(/"/g, '&quot;') + '"';
+  }
+
+  // The link under a caret offset: a `[label](url)` or a bare URL, else null.
+  function urlAt(text, offset) {
+    var re = new RegExp(INLINE.source, 'g');
+    var match;
+    while ((match = re.exec(text))) {
+      var end = match.index + match[0].length;
+      if (offset >= match.index && offset <= end && (match[7] || match[8])) {
+        return openableHref(match[7] ? match[0].slice(match[0].indexOf('](') + 2, -1) : match[0]);
+      }
+    }
+    return null;
+  }
+
+  function openHref(href) {
+    var open = openableHref(href || '');
+    if (open !== null) window.open(open, '_blank', 'noopener');
+  }
 
   function inline(source) {
     var out = '';
@@ -1280,10 +1310,12 @@
           (follow ? ' data-link="' + esc(inner).replace(/"/g, '&quot;') + '"' : '') +
           (broken ? ' title="No single note named ' + esc(cut < 0 ? inner : inner.slice(0, cut)).replace(/"/g, '&quot;') + '"' : '') +
           '>' + marker('[[') + esc(inner) + marker(']]') + '</span>';
-      } else {
+      } else if (match[7]) {
         var close = token.indexOf('](');
-        out += '<span class="lp__link">' + marker('[') + esc(token.slice(1, close)) +
-          marker(token.slice(close)) + '</span>';
+        out += '<span class="lp__link"' + hrefAttr(token.slice(close + 2, -1)) + '>' +
+          marker('[') + esc(token.slice(1, close)) + marker(token.slice(close)) + '</span>';
+      } else {
+        out += '<span class="lp__link"' + hrefAttr(token) + '>' + esc(token) + '</span>';
       }
       last = match.index + token.length;
     }
@@ -1727,6 +1759,12 @@
           self.requestFollow(wiki.getAttribute('data-link') || '');
           return;
         }
+        var url = event.target.closest ? event.target.closest('[data-href]') : null;
+        if (url && self.root.contains(url)) {
+          event.preventDefault();
+          openHref(url.getAttribute('data-href'));
+          return;
+        }
       }
       self.dragging = true;
     });
@@ -1767,6 +1805,12 @@
         if (raw !== null) {
           event.preventDefault();
           self.requestFollow(raw);
+        } else if (at) {
+          var href = urlAt(self.text, at.end);
+          if (href !== null) {
+            event.preventDefault();
+            openHref(href);
+          }
         }
         return;
       }

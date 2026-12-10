@@ -2538,6 +2538,31 @@ ul.markdown__list ul.markdown__list ul.markdown__list ul.markdown__list { list-s
   text-decoration: underline dotted;
 }
 
+/* A web link drawn as an anchor: the wikilink's underline, so colour is not
+ * the only cue. */
+a.markdown__link {
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 2px;
+  border-radius: 3px;
+}
+
+a.markdown__link:hover {
+  text-decoration-thickness: 2px;
+}
+
+/* --ember-deep is 4.3:1 (light) and 3.2:1 (dark) on the tandem palette's
+ * surface, under AA for text a reader must find. --ink-dim clears 4.5:1 in all
+ * four palettes and the underline keeps the link visible. */
+html[data-style="tandem"] a.markdown__link {
+  color: var(--ink-dim);
+}
+
+a.markdown__link:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
 
 /* ==========================================================================
  * The restyle layer: airy layout, large titles, quiet chrome, tinted columns.
@@ -4031,7 +4056,8 @@ a.menu__option {
 
 /* With Cmd or Ctrl held a followable link is a hand and underlined; a plain
  * click still places the caret. */
-.lp--mod .lp__wiki--follow:hover {
+.lp--mod .lp__wiki--follow:hover,
+.lp--mod .lp__link[data-href]:hover {
   cursor: pointer;
   text-decoration: underline;
   text-underline-offset: 2px;

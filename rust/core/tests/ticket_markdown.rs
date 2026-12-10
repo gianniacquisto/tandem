@@ -273,3 +273,60 @@ fn a_github_alert_is_a_callout_block() {
         }]
     );
 }
+
+#[test]
+fn a_bare_https_url_is_one_linked_run() {
+    assert_eq!(
+        TicketMarkdown::blocks(Some("See https://example.com/a now")),
+        [MarkdownBlock::Paragraph {
+            runs: vec![
+                run("See "),
+                linked("https://example.com/a", "https://example.com/a"),
+                run(" now"),
+            ]
+        }]
+    );
+}
+
+#[test]
+fn a_www_url_links_to_http() {
+    assert_eq!(
+        TicketMarkdown::blocks(Some("www.example.com")),
+        [MarkdownBlock::Paragraph {
+            runs: vec![linked("www.example.com", "http://www.example.com")]
+        }]
+    );
+}
+
+#[test]
+fn a_url_in_backticks_has_no_link() {
+    let blocks = TicketMarkdown::blocks(Some("`https://example.com`"));
+    let MarkdownBlock::Paragraph { runs } = &blocks[0] else {
+        panic!("{blocks:?}")
+    };
+    assert!(runs.iter().all(|r| r.link.is_none()), "{runs:?}");
+}
+
+#[test]
+fn trailing_punctuation_stays_out_of_a_bare_url() {
+    for (src, tail) in [
+        ("go https://example.com/a.", "."),
+        ("(https://example.com/a)", ")"),
+    ] {
+        let blocks = TicketMarkdown::blocks(Some(src));
+        let MarkdownBlock::Paragraph { runs } = &blocks[0] else {
+            panic!("{blocks:?}")
+        };
+        let link = runs.iter().find(|r| r.link.is_some()).expect("a link");
+        assert_eq!(link.text, "https://example.com/a", "{runs:?}");
+        assert_eq!(runs.last().unwrap().text, tail, "{runs:?}");
+    }
+}
+
+#[test]
+fn the_excerpt_keeps_a_url_as_plain_text() {
+    assert_eq!(
+        TicketMarkdown::excerpt(Some("See https://example.com/a")).as_deref(),
+        Some("See https://example.com/a")
+    );
+}
