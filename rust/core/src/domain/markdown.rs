@@ -52,6 +52,8 @@ fn options() -> Options<'static> {
     options.extension.table = true;
     options.extension.strikethrough = true;
     options.extension.tasklist = true;
+    // A bare `https://..`, `http://..` or `www..` is a link, as in GFM.
+    options.extension.autolink = true;
     // `> [!NOTE]` is a callout box, the shape the live editor's slash menu writes.
     options.extension.alerts = true;
     options

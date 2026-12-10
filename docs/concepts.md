@@ -79,6 +79,7 @@ The **notes** are Tandem's store, in `~/.tandem/notes/`: markdown files you can 
 - A **note** is one `.md` file. Its path is its identity.
 - A **wikilink**, `[[name]]`, links one note to another by name, case-insensitively, with an optional `#heading` and `|alias`. A wikilink that matches no note is a **broken link**, and a note no other note links to is an **orphan**. `tandem-cli note links` reports both.
 - Moving or renaming a note through Tandem rewrites every wikilink that points at it.
+- A URL in a ticket description, a comment or a note is a link: `https://`, `http://`, `www.` and `[label](url)`, with `mailto:` links too, and an outside link opens in a new tab. In the live editor a plain click places the caret; Cmd/Ctrl+click on a link, or Cmd/Ctrl+Enter with the caret in it, opens it.
 
 Note writes are atomic. An agent that passes the hash from its last read is refused if the note changed in between, so it never overwrites an edit it has not seen.
 

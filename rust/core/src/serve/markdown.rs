@@ -185,13 +185,26 @@ fn run_into(run: &MarkdownInline, out: &mut String, links: Option<&Wikilinks>) {
         out.push_str("<code class=\"markdown__inline-code\">");
     }
     match &run.link {
-        Some(link) => {
-            out.push_str("<span class=\"markdown__link\" title=\"");
-            escape_into(link, out);
-            out.push_str("\">");
-            escape_into(&run.text, out);
-            out.push_str("</span>");
-        }
+        Some(link) => match link_scheme(link) {
+            Some(scheme) => {
+                out.push_str("<a class=\"markdown__link\" href=\"");
+                escape_into(link, out);
+                out.push('"');
+                if scheme != "mailto" {
+                    out.push_str(" target=\"_blank\" rel=\"noopener noreferrer\"");
+                }
+                out.push('>');
+                escape_into(&run.text, out);
+                out.push_str("</a>");
+            }
+            None => {
+                out.push_str("<span class=\"markdown__link\" title=\"");
+                escape_into(link, out);
+                out.push_str("\">");
+                escape_into(&run.text, out);
+                out.push_str("</span>");
+            }
+        },
         None => match links {
             Some(links) if !code => text_with_links(&run.text, links, out),
             _ => escape_into(&run.text, out),
@@ -209,6 +222,16 @@ fn run_into(run: &MarkdownInline, out: &mut String, links: Option<&Wikilinks>) {
     if strike {
         out.push_str("</s>");
     }
+}
+
+/// The lowercased scheme of a destination the page may open: `http`, `https`
+/// or `mailto`. Anything else (`javascript:`, `data:`, a relative path) is
+/// `None`, and draws inert.
+fn link_scheme(link: &str) -> Option<&'static str> {
+    let (scheme, _) = link.trim_start().split_once(':')?;
+    ["http", "https", "mailto"]
+        .into_iter()
+        .find(|allowed| scheme.eq_ignore_ascii_case(allowed))
 }
 
 /// A text run with its wikilinks drawn: a note link as a link, a typed
@@ -390,5 +413,58 @@ mod tests {
             2,
             "{html}"
         );
+    }
+
+    fn linked_html(src: &str) -> String {
+        document(&TicketMarkdown::blocks(Some(src)))
+    }
+
+    #[test]
+    fn an_https_link_draws_an_anchor_that_opens_a_new_tab() {
+        let html = linked_html("[x](https://example.com/a)");
+        assert!(
+            html.contains(
+                "<a class=\"markdown__link\" href=\"https://example.com/a\" target=\"_blank\" rel=\"noopener noreferrer\">x</a>"
+            ),
+            "{html}"
+        );
+    }
+
+    #[test]
+    fn a_javascript_link_stays_an_inert_span() {
+        let html = linked_html("[x](JavaScript:alert(1))");
+        assert!(html.contains("<span class=\"markdown__link\""), "{html}");
+        assert!(!html.contains("href"), "{html}");
+        assert!(!html.contains("<a "), "{html}");
+    }
+
+    #[test]
+    fn a_relative_link_stays_inert() {
+        let html = linked_html("[x](/path)");
+        assert!(!html.contains("<a "), "{html}");
+    }
+
+    #[test]
+    fn an_href_is_escaped() {
+        let html = linked_html("<https://example.com/a&b>");
+        assert!(
+            html.contains("href=\"https://example.com/a&amp;b\""),
+            "{html}"
+        );
+        let html = linked_html("[x](https://e.com/%22<y>)");
+        assert!(!html.contains("<y>"), "{html}");
+    }
+
+    #[test]
+    fn a_mailto_link_has_no_target() {
+        let html = linked_html("[x](mailto:a@example.com)");
+        assert!(html.contains("href=\"mailto:a@example.com\""), "{html}");
+        assert!(!html.contains("target"), "{html}");
+    }
+
+    #[test]
+    fn a_bare_url_draws_an_anchor() {
+        let html = linked_html("see https://example.com/a.");
+        assert!(html.contains("href=\"https://example.com/a\""), "{html}");
     }
 }

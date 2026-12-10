@@ -760,4 +760,57 @@ test.describe('Tandem serve browser suite', () => {
       await srv.stop();
     }
   });
+  test('19. a URL in a comment is a link that opens in a new tab, Cmd/Ctrl+click on a URL in the description opens it, and a javascript: link stays inert', async ({ page, context }, testInfo) => {
+    const srv = await startServer();
+    try {
+      const text = 'See https://example.com/a and [docs](https://example.com/b) and [bad](javascript:alert(1))';
+      srv.cli(['ticket', 'comment', 'add', '--id', srv.ticket.ref, '--body', text]);
+      srv.cli(['ticket', 'set', '--id', srv.ticket.ref, '--description', text]);
+
+      await page.goto(`${srv.baseURL}/board`);
+      await page.locator('.ticket-card', { hasText: 'First card' }).click();
+      const sheet = page.locator('.sheet');
+      await expect(sheet).toBeVisible();
+
+      // The comment: anchors for the good links, an inert span for the bad one.
+      const comment = sheet.locator('.sheet__comment');
+      const anchor = comment.locator('a.markdown__link', { hasText: 'https://example.com/a' });
+      await expect(anchor).toHaveAttribute('href', 'https://example.com/a');
+      await expect(anchor).toHaveAttribute('target', '_blank');
+      await expect(anchor).toHaveAttribute('rel', 'noopener noreferrer');
+      await expect(comment.locator('a.markdown__link')).toHaveCount(2);
+      await expect(comment.locator('span.markdown__link', { hasText: 'bad' })).toHaveCount(1);
+      await expect(comment.locator('a[href^="javascript"]')).toHaveCount(0);
+
+      // The description: a plain click opens nothing, Cmd/Ctrl+click opens a popup.
+      const live = sheet.locator('.sheet__description-live[data-live-ready]');
+      await expect(live).toBeVisible();
+      const url = live.locator('.lp__link[data-href="https://example.com/a"]');
+      await context.route('https://example.com/**', (route) => route.fulfill({ body: 'ok', contentType: 'text/html' }));
+      let opened = 0;
+      context.on('page', () => { opened += 1; });
+      await url.click();
+      expect(opened).toBe(0);
+      const popup = context.waitForEvent('page');
+      await url.click({ modifiers: ['ControlOrMeta'] });
+      const opener = await popup;
+      await opener.waitForLoadState();
+      expect(opener.url()).toBe('https://example.com/a');
+      expect((await live.textContent()).trim()).toBe(text);
+
+      // The bad link has no data-href and opens nothing.
+      await expect(live.locator('.lp__link[data-href^="javascript"]')).toHaveCount(0);
+      const before = context.pages().length;
+      await live.locator('.lp__link', { hasText: 'bad' }).click({ modifiers: ['ControlOrMeta'] });
+      await page.waitForTimeout(300);
+      expect(context.pages().length).toBe(before);
+
+      await testInfo.attach('end-state', {
+        body: await page.screenshot({ fullPage: true }),
+        contentType: 'image/png',
+      });
+    } finally {
+      await srv.stop();
+    }
+  });
 });
