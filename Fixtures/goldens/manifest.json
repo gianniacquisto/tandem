@@ -57,6 +57,14 @@
     },
     {
       "group": "cli",
+      "case": "update-help",
+      "argv": [
+        "update",
+        "--help"
+      ]
+    },
+    {
+      "group": "cli",
       "case": "no-arguments",
       "argv": [],
       "exit": 2

@@ -22,6 +22,9 @@
 //! - [`env`]: the run's environment as one injectable value, so a test names a
 //!   throwaway home and a fixture instead of the process's own.
 //!
+//! - [`update`]: the newest release, `tandem update`'s verified replace of the
+//!   running binary, and the once-a-day new-version notice (TAN-968).
+//!
 //! - [`diagnostics`]: ADR 0014's report, cut to `home`, `store` and `notes`
 //!   (ADR 0045), a pure assembly over injected facts with one impure gatherer.
 
@@ -35,6 +38,7 @@ pub mod permission;
 pub mod rpc;
 pub mod serve;
 pub mod store;
+pub mod update;
 pub mod wire;
 
 /// The release version the build carries.

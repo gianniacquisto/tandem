@@ -20,7 +20,9 @@ A leading `~` in either override is expanded to your home directory, and a relat
 | --- | --- | --- | --- |
 | `TANDEM_HOME` | every command | `~/.tandem` | The home. See [above](#the-home). |
 | `TANDEM_AGENT` | `tandem-cli`, `tandem serve` | unset: `human` | The name a write is recorded under. Locally it is the CLI run's actor. Through `TANDEM_SERVER` it is sent as the `X-Tandem-Agent` header. On `tandem serve` it is the server's own actor, used for an `/mcp` call that names none. Blank or whitespace counts as unset. |
-| `TANDEM_SERVER` | `tandem-cli` | unset: the local store | The URL of a running `tandem serve`, such as `http://127.0.0.1:7700`. Every verb then runs as one MCP call to `<url>/mcp` instead of opening the store. `serve`, `export`, `import`, `note rename` and `note stats` refuse by name. See [the remote target](cli.md#remote-target). |
+| `TANDEM_SERVER` | `tandem-cli` | unset: the local store | The URL of a running `tandem serve`, such as `http://127.0.0.1:7700`. Every verb then runs as one MCP call to `<url>/mcp` instead of opening the store. `serve`, `export`, `import`, `update`, `note rename` and `note stats` refuse by name. See [the remote target](cli.md#remote-target). |
+| `TANDEM_NO_UPDATE_CHECK` | `tandem-cli` | unset: the notice is on | Any non-empty value turns off the [new-version notice](cli.md#the-new-version-notice) and its once-a-day request to github.com. `CI` being set, or stderr not being a terminal, turns it off too. |
+| `TANDEM_BASE_URL` | `tandem update`, the new-version notice, the installers | `https://github.com/gianniacquisto/tandem/releases` | Where releases are looked up and downloaded from: `<base>/latest` and `<base>/download/vX.Y.Z/`. For a mirror or a test fixture. |
 | `TANDEM_LOG` | `tandem serve` | `info` | The log filter, in [`RUST_LOG` directive syntax](https://docs.rs/tracing-subscriber/latest/tracing_subscriber/filter/struct.EnvFilter.html#directives), such as `debug` or `warn,tandem_core=debug`. An invalid value falls back to the default, and the server says so once. The log goes to stdout. |
 
 ### Serving to a network

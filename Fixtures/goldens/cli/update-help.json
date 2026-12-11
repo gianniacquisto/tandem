@@ -1,0 +1,21 @@
+{
+  "argv": [
+    "update",
+    "--help"
+  ],
+  "exit": 0,
+  "stderr": [],
+  "stdin": "",
+  "stdout": [
+    "tandem-cli update \u2014 replace this binary with a newer release.",
+    "",
+    "Usage:",
+    "  tandem-cli update [--check] [--version <x.y.z>] [--force]",
+    "",
+    "Downloads this platform's archive from the release, checks its SHA256SUMS line,",
+    "smoke-tests the new binary and renames it over this one; any failure leaves",
+    "the old binary in place. --check only reports whether a newer release exists.",
+    "--version installs that release; an older one needs --force. macOS and Linux."
+  ],
+  "stdoutKind": "text"
+}

@@ -31,6 +31,9 @@ tokio-stream.workspace = true
 # The serve's events and spans: the macros only. The subscriber is the cli's,
 # installed by `tandem serve`, so the core never picks a sink or a filter.
 tracing.workspace = true
+# `tandem update` and the new-version notice: the release lookup and the
+# download, shared with the board notice (TAN-968).
+ureq.workspace = true
 uuid.workspace = true
 
 [target.'cfg(unix)'.dependencies]

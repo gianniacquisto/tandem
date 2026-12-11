@@ -222,6 +222,12 @@ fn call_for(command: &Command) -> Result<(String, Map<String, Value>), Failure> 
                  Unset TANDEM_SERVER, or run it on the machine that holds the home.",
             ));
         }
+        Command::Update(_) => {
+            return Err(Failure::message(
+                "tandem update: this verb has no remote form; it replaces the tandem binary on \
+                 this machine. Unset TANDEM_SERVER to run it.",
+            ));
+        }
         Command::Export(_) | Command::Import(_) => {
             // Neither verb is an MCP tool: both open the home's files.
             let name = if matches!(command, Command::Export(_)) {
