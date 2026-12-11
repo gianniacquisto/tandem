@@ -13,11 +13,14 @@ Then find the symptom below. Each entry gives the likely cause and the fix, and 
 | You see | Cause | Fix |
 | --- | --- | --- |
 | `tandem: command not found` | `~/.local/bin` is not on PATH | Add `export PATH="$HOME/.local/bin:$PATH"` to your shell profile, and open a new shell. |
-| The installer says `already exists; leaving it alone`, and nothing changed | Running the installer again is not an upgrade | Add `--reinstall`. See [installing](install-paths.md#install-upgrade-reinstall-uninstall). |
+| The installer says `already exists; leaving it alone`, and nothing changed | Running the installer again is not an upgrade | Run `tandem update` (macOS and Linux), or add `--reinstall`. See [installing](install-paths.md#upgrade-with-tandem-update). |
 | `tandem --version` still shows the old release after an upgrade | A second copy comes first on PATH | `which -a tandem` lists every copy. Remove the old one, or install with the same `--bin-dir` as before. |
 | The board or an agent still behaves like the old release | `tandem serve` was started before the upgrade | Stop it and start it again. A served page's `data-version` on `<html>` names the release that drew it. |
 | macOS refuses to open a binary unpacked by hand | The download carries the quarantine flag | `xattr -dr com.apple.quarantine <path>`. The installer does this for you. |
 | Windows will not replace `tandem.exe` | The binary is running | Stop `tandem serve`, then replace it. |
+| `tandem update` says the binary was built from source | It is a `cargo build`, not a release | Rebuild it, or install a release with the one-liner. |
+| `tandem update` says it cannot write to the directory | The binary sits somewhere you cannot write, such as `/usr/local/bin` | Run the installer with `--reinstall` and that `--bin-dir`, with the rights that directory needs. |
+| A line `tandem X is available (you have Y)` appears after a command | The once-a-day [new-version notice](cli.md#the-new-version-notice) | Run `tandem update`, or set `TANDEM_NO_UPDATE_CHECK=1` to turn it off. |
 
 ## Starting the server
 

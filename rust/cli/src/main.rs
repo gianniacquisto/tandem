@@ -31,6 +31,7 @@ use tandem_core::domain::{
 use tandem_core::env::Environment;
 use tandem_core::notes::{BoardNames, BoardProject, Notes};
 use tandem_core::store::{self, Actor, Home, Store};
+use tandem_core::update;
 use tandem_core::wire::rpc::{
     LabelAddParams, LabelRenameParams, Method, ProjectAddParams, ProjectRenameParams,
 };
@@ -110,6 +111,24 @@ struct ImportArgs {
     max_bytes: Option<u64>,
 }
 
+#[derive(Args)]
+struct UpdateArgs {
+    /// Only report whether a newer release exists; download and write nothing.
+    #[arg(long)]
+    check: bool,
+    /// The release to install instead of the newest: x.y.z or vx.y.z.
+    #[arg(long = "version", value_name = "X.Y.Z", value_parser = parse_release)]
+    version: Option<update::Version>,
+    /// Install even when the target is the running release or older.
+    #[arg(long)]
+    force: bool,
+}
+
+/// `--version`'s value: a release triple, else a usage failure (exit 2).
+fn parse_release(raw: &str) -> Result<update::Version, String> {
+    update::Version::parse(raw).ok_or_else(|| format!("'{raw}' is not x.y.z"))
+}
+
 #[derive(Subcommand)]
 enum Command {
     /// The board's ticket surface.
@@ -142,6 +161,8 @@ enum Command {
     OwnerLink(OwnerLinkArgs),
     /// Serve the board and the MCP endpoint over HTTP (ADR 0047).
     Serve(ServeArgs),
+    /// Replace this binary with the newest release, or report one (TAN-968).
+    Update(UpdateArgs),
 }
 
 #[derive(Subcommand)]
@@ -411,6 +432,15 @@ struct NoteStatsArgs {
 // MARK: - The process
 
 fn main() -> ExitCode {
+    // The notice's background check is this binary run again with a reserved
+    // first argument and the home to refresh in a variable; it does that one
+    // thing and exits. Both must be present, so the variable leaking into a
+    // user's environment cannot turn every verb into a silent no-op.
+    if env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new(UPDATE_CHECK_ARG))
+        && let Some(home) = env::var_os(UPDATE_CHECK_CHILD)
+    {
+        return background_check(Path::new(&home));
+    }
     let cli = match Cli::try_parse() {
         Ok(cli) => cli,
         Err(error) => {
@@ -426,7 +456,8 @@ fn main() -> ExitCode {
         println!("{}", help_text(&cli));
         return ExitCode::SUCCESS;
     }
-    match run(&cli) {
+    let notice = new_version_notice(&cli);
+    let code = match run(&cli) {
         Ok(()) => ExitCode::SUCCESS,
         Err(failure) => {
             if !failure.message.is_empty() {
@@ -434,7 +465,11 @@ fn main() -> ExitCode {
             }
             ExitCode::from(failure.exit)
         }
+    };
+    if let Some(line) = notice {
+        eprintln!("{line}");
     }
+    code
 }
 
 /// One failure, in the words the stream it goes to carries. A domain failure is
@@ -492,6 +527,7 @@ fn help_text(cli: &Cli) -> &'static str {
         Some(Command::Import(_)) => return usage::verb("import").unwrap_or(usage::ROOT),
         Some(Command::OwnerLink(_)) => return usage::verb("owner-link").unwrap_or(usage::ROOT),
         Some(Command::Serve(_)) => return usage::SERVE,
+        Some(Command::Update(_)) => return usage::verb("update").unwrap_or(usage::ROOT),
         Some(Command::Ticket { command }) => match command {
             None => return usage::group("ticket").unwrap_or(usage::ROOT),
             Some(TicketCommand::Comment { command: None }) => "ticket comment",
@@ -600,6 +636,7 @@ fn run(cli: &Cli) -> Result<(), Failure> {
         Command::Import(args) => import(&home, args),
         Command::OwnerLink(args) => owner_link(&home, args),
         Command::Serve(args) => serve(&home, args),
+        Command::Update(args) => self_update(args),
         Command::Ticket { command } => ticket(&home, command.as_ref()),
         Command::Label { command } => label(&home, command.as_ref()),
         Command::Project { command } => project(&home, command.as_ref()),
@@ -1637,6 +1674,192 @@ fn import(home: &Home, args: &ImportArgs) -> Result<(), Failure> {
 
 fn archive_failure(error: archive::ArchiveError) -> Failure {
     Failure::message(error.to_string())
+}
+
+// MARK: - Update and the new-version notice
+
+/// The installer one-liner the refusals point at.
+const INSTALLER: &str = "curl -fsSL https://github.com/gianniacquisto/tandem/releases/latest/download/install.sh | sh -s -- --reinstall";
+
+/// How long the verb's own lookup may take; the human is waiting on it.
+const LOOKUP_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// Set on the notice's background check: the home whose cache it refreshes.
+/// Internal to this binary; the parent sets it on the copy it spawns.
+const UPDATE_CHECK_CHILD: &str = "TANDEM_UPDATE_CHECK_CHILD";
+
+/// The first argument the parent passes the background check, beside
+/// [`UPDATE_CHECK_CHILD`]. Not a verb: alone it is a usage error.
+const UPDATE_CHECK_ARG: &str = "__update-check";
+
+/// `update --check`'s answer.
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct UpdateCheckView {
+    current: String,
+    latest: String,
+    update_available: bool,
+}
+
+/// `update`'s answer: the release it ran and the one it left, and whether the
+/// binary changed.
+#[derive(serde::Serialize)]
+struct UpdateView {
+    from: String,
+    to: String,
+    updated: bool,
+}
+
+/// `tandem update [--check] [--version <x.y.z>] [--force]` (TAN-968): replace
+/// the installer-placed binary with a release, verified by digest and smoke
+/// test, or with `--check` only say whether a newer one exists. It reads no
+/// home and opens no store.
+fn self_update(args: &UpdateArgs) -> Result<(), Failure> {
+    let refuse = |message: String| Failure::message(format!("tandem update: {message}"));
+    let base = update::base_url(env::var(update::BASE_URL_VARIABLE).ok().as_deref());
+    let current = tandem_core::release_version();
+    if args.check {
+        let latest = update::latest(&base, LOOKUP_TIMEOUT).map_err(|e| refuse(e.to_string()))?;
+        let available = update::Version::parse(current).is_none_or(|running| latest > running);
+        return print(&UpdateCheckView {
+            current: current.to_string(),
+            latest: latest.to_string(),
+            update_available: available,
+        });
+    }
+    if cfg!(windows) {
+        return Err(refuse(
+            "not on Windows yet; run the installer instead: irm \
+             https://github.com/gianniacquisto/tandem/releases/latest/download/install.ps1 \
+             -OutFile install.ps1; .\\install.ps1 -Reinstall"
+                .to_string(),
+        ));
+    }
+    let Some(running) = update::stamped() else {
+        return Err(refuse(
+            "this tandem was built from source, so it has no release to update from; rebuild \
+             it, or install a release with install.sh (docs/install-paths.md)"
+                .to_string(),
+        ));
+    };
+    let Some(platform) = update::platform(env::consts::OS, env::consts::ARCH) else {
+        return Err(refuse(format!(
+            "no release archive for {} {}; releases cover macOS arm64 and x86_64, and Linux \
+             x86_64 and arm64",
+            env::consts::OS,
+            env::consts::ARCH
+        )));
+    };
+    let target = match args.version {
+        Some(version) => version,
+        None => update::latest(&base, LOOKUP_TIMEOUT).map_err(|e| refuse(e.to_string()))?,
+    };
+    match target.cmp(&running) {
+        std::cmp::Ordering::Equal if !args.force => {
+            print(&UpdateView {
+                from: running.to_string(),
+                to: running.to_string(),
+                updated: false,
+            })?;
+            eprintln!("tandem is already up to date (v{running})");
+            return Ok(());
+        }
+        std::cmp::Ordering::Less if !args.force => {
+            return Err(refuse(format!(
+                "v{target} is older than the running v{running}; a downgrade needs --force, and \
+                 a store this release already migrated then needs the backup \
+                 (docs/store.md#the-backup)"
+            )));
+        }
+        std::cmp::Ordering::Less => eprintln!(
+            "tandem update: downgrading to v{target}; if this release already migrated the \
+             store, the older binary refuses it and you need the backup \
+             (docs/store.md#the-backup)."
+        ),
+        _ => {}
+    }
+    // The installed file, not the `tandem-cli` link that may have started us.
+    let exe = env::current_exe()
+        .and_then(|path| path.canonicalize())
+        .map_err(|error| refuse(format!("cannot find the running binary: {error}")))?;
+    let directory = exe
+        .parent()
+        .ok_or_else(|| refuse(format!("{} has no directory", exe.display())))?;
+    if !update::writable(directory) {
+        return Err(refuse(format!(
+            "cannot write to {}; run the installer instead: {INSTALLER} --bin-dir {}",
+            directory.display(),
+            directory.display()
+        )));
+    }
+    update::apply(&base, target, platform, &exe).map_err(|e| refuse(e.to_string()))?;
+    print(&UpdateView {
+        from: running.to_string(),
+        to: target.to_string(),
+        updated: true,
+    })?;
+    eprintln!("Updated tandem from {running} to {target}");
+    eprintln!(
+        "A running `tandem serve` keeps the old binary until you restart it, and the store \
+         migrates on the next command that opens it."
+    );
+    Ok(())
+}
+
+/// The notice for this run: the stderr line to print after the verb, if any,
+/// with the background check started when the cache is stale. Never on
+/// `serve` (a hot path agents read), `update` (it answers the question
+/// itself) or `import` (its home must stay empty), and never without a
+/// command; `--help` and `--version` have returned before this.
+fn new_version_notice(cli: &Cli) -> Option<String> {
+    match cli.command.as_ref()? {
+        Command::Serve(_) | Command::Update(_) | Command::Import(_) => return None,
+        _ => {}
+    }
+    let running = update::stamped()?;
+    let ci = env::var_os("CI").is_some();
+    let opted_out = update::opted_out(env::var(update::NO_CHECK_VARIABLE).ok().as_deref());
+    if ci || opted_out || !io::stderr().is_terminal() {
+        return None;
+    }
+    let user_home = store::user_home().ok()?;
+    let environment = env::var(store::ENVIRONMENT).ok();
+    let home = Home::resolve(cli.home.as_deref(), environment.as_deref(), &user_home);
+    let directory = home.directory();
+    let decision = update::notice(&update::NoticeFacts {
+        cache: update::read_cache(directory),
+        running: Some(running),
+        now: store::unix_now(),
+        ci,
+        opted_out,
+        terminal: true,
+    });
+    if decision.check {
+        spawn_background_check(directory);
+    }
+    decision.line
+}
+
+/// Start the lookup in a detached copy of this binary, so the command never
+/// waits on the network and the answer still lands after this process exits.
+/// A failure to start it is silent: the next run tries again.
+fn spawn_background_check(home: &Path) {
+    let Ok(exe) = env::current_exe() else { return };
+    let _ = std::process::Command::new(exe)
+        .arg(UPDATE_CHECK_ARG)
+        .env(UPDATE_CHECK_CHILD, home)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn();
+}
+
+/// The background check: one lookup with a short timeout, cached in `home`
+/// (never created), every failure swallowed.
+fn background_check(home: &Path) -> ExitCode {
+    let base = update::base_url(env::var(update::BASE_URL_VARIABLE).ok().as_deref());
+    let _ = update::refresh(home, &base, update::CHECK_TIMEOUT, store::unix_now());
+    ExitCode::SUCCESS
 }
 
 // MARK: - the run's environment

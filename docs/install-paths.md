@@ -1,6 +1,6 @@
 # Installing Tandem
 
-Tandem ships as one binary per platform. This page covers installing, upgrading, pinning or rolling back a version, uninstalling, and verifying what you downloaded.
+Tandem ships as one binary per platform. This page covers installing, upgrading (with `tandem update` or the installer), pinning or rolling back a version, uninstalling, and verifying what you downloaded.
 
 A release publishes five archives, `install.sh`, `install.ps1` and one `SHA256SUMS`:
 
@@ -25,6 +25,20 @@ The script asks GitHub for the newest tag, downloads this machine's archive, and
 
 It installs `tandem` into `~/.local/bin` and links `tandem-cli` to it, so both names reach the same binary. The destination moves with `TANDEM_INSTALL_DIR` or `--bin-dir <dir>`.
 
+## Upgrade with `tandem update`
+
+On macOS and Linux an installed `tandem` updates itself:
+
+```sh
+tandem update                    # replace tandem with the newest release
+tandem update --check            # only report whether a newer release exists
+tandem update --version 2.4.0    # a specific release; an older one needs --force
+```
+
+It makes the same checks as the installer: this machine's archive, its own line in the release's `SHA256SUMS`, only the `tandem` member, and a `--version` smoke test of the new binary before it is renamed over the old one. Any failure leaves the old binary in place. It refuses, saying what to run instead, for a build from source, a binary in a directory it cannot write, or Windows, where `install.ps1 -Reinstall` stays the upgrade. The details, answers and exit codes are in the [CLI reference](cli.md#update). The installer's `--reinstall` below still works and does the same job.
+
+A release-built `tandem-cli` also prints one line on stderr when a newer release exists. To know that, Tandem contacts github.com at most once a day, in the background, only when the command runs in a terminal, and never from `tandem serve`, the board or `/mcp`. Set `TANDEM_NO_UPDATE_CHECK=1` to turn the check and the line off ([the notice](cli.md#the-new-version-notice)).
+
 ## Install, upgrade, reinstall, uninstall
 
 The script has three modes. Each one only ever touches `tandem` and the `tandem-cli` link in the install directory, never `~/.tandem`.
@@ -32,11 +46,11 @@ The script has three modes. Each one only ever touches `tandem` and the `tandem-
 | you want | run | what happens |
 | --- | --- | --- |
 | first install | the one-liner above | installs the newest release; exits `0` |
-| upgrade, or repair a broken binary | the one-liner with `--reinstall` | replaces `tandem` with the newest release |
+| upgrade, or repair a broken binary | `tandem update`, or the one-liner with `--reinstall` | replaces `tandem` with the newest release |
 | a specific version, including a downgrade | `--reinstall --version <x.y.z>` | replaces `tandem` with that tag |
 | remove | `--uninstall` | removes `tandem` and the `tandem-cli` link |
 
-**Running the installer again is not an upgrade.** If `tandem` is already in the install directory and `--reinstall` is not named, the script prints `already exists; leaving it alone`, downloads nothing, and exits `0`. That exit code is a success, so a script or a second paste of the one-liner looks like it worked while changing nothing. Name `--reinstall` to replace the binary.
+**Running the installer again is not an upgrade.** If `tandem` is already in the install directory and `--reinstall` is not named, the script prints `already exists; leaving it alone`, downloads nothing, and exits `0`. That exit code is a success, so a script or a second paste of the one-liner looks like it worked while changing nothing. Run `tandem update`, or name `--reinstall` to replace the binary.
 
 Flags reach the script through `sh -s --` when you pipe it from `curl`:
 
@@ -64,7 +78,7 @@ Things to know around an upgrade:
 
 - `--bin-dir` (or `TANDEM_INSTALL_DIR`) must match on every run. The script looks only in that directory, so installing into a second directory leaves the first copy in place, and whichever comes first on PATH wins. `which -a tandem` lists every copy; `tandem --version` names the one you are running.
 - A running `tandem serve` keeps the old binary until you stop it and start it again. Restart it after an upgrade, or the board and your agents keep talking to the old build ([upgrading the store](store.md#upgrading)).
-- The newer binary migrates the store on the first command that opens the store (`doctor` and `import` never do, and a mistyped command moves nothing), and an older binary then refuses the store. A rollback with `--version` after that needs the backup, not just the old binary: see [the backup](store.md#the-backup).
+- The newer binary migrates the store on the first command that opens the store (`doctor` and `import` never do, and a mistyped command moves nothing), and an older binary then refuses the store. A rollback with `--version` (the installer's, or `tandem update --version <x.y.z> --force`) after that needs the backup, not just the old binary: see [the backup](store.md#the-backup).
 - `--uninstall` refuses to remove a `tandem` that does not identify itself as this project's binary, and says so.
 - Exit codes: `0` installed, removed, or left alone; `1` a refusal (checksum, platform, write failure, no latest release found); `2` a bad argument; a failed download, such as a version with no release, exits with curl's own nonzero code.
 

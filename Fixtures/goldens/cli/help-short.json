@@ -42,6 +42,7 @@
     "  tandem-cli note stats [--project <name>]",
     "  tandem-cli note links",
     "  tandem-cli doctor",
+    "  tandem-cli update [--check] [--version <x.y.z>] [--force]",
     "  tandem-cli --help | -h",
     "",
     "Values:",

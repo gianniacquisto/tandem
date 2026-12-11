@@ -54,6 +54,7 @@ tandem-cli note rename --from <path> --to <path>
 tandem-cli note stats [--project <name>]
 tandem-cli note links
 tandem-cli doctor
+tandem-cli update [--check] [--version <x.y.z>] [--force]
 ```
 
 ## Example
@@ -301,6 +302,36 @@ The origin is `--origin`, else `TANDEM_PUBLIC_ORIGIN`, else the bare path `/logi
 
 The code is in the URL fragment, which a browser never sends, so it reaches no proxy or server log; the page's button posts it. Only a token-mode `tandem serve` answers `/login/owner`. The store keeps the code's SHA-256 digest only, and the access record shows `owner link issued` and `owner link used`, with no code. See [ADR 0058](adr/0058-single-sign-on-and-the-owner-link.md) and [self-hosting](self-hosting.md#recovery).
 
+## update
+
+For the person who installed the binary, not for agents: no MCP tool and no remote form. macOS and Linux; on Windows it refuses and prints the `install.ps1 -Reinstall` command (see [installing](install-paths.md#windows)).
+
+```
+tandem-cli update [--check] [--version <x.y.z>] [--force]
+```
+
+`update` replaces the running binary with the newest release. It finds the newest tag by following `<base>/latest` to its `/tag/vX.Y.Z` redirect, the way `install.sh` does (never the GitHub API), where `<base>` is `TANDEM_BASE_URL`, else `https://github.com/gianniacquisto/tandem/releases`. It then downloads this platform's `tandem-<version>-<os>-<arch>.tar.gz` and `SHA256SUMS`, checks the archive against its own line in the manifest, takes only the `tandem` member, writes it to a temp file beside the binary, runs it with `--version`, and renames it over the binary only when it answers the expected release. Any failure before that rename removes the temp file and leaves the old binary as it was. The binary it replaces is the file the `tandem-cli` link points at, so either name updates both.
+
+- **Already current**: prints `{"from":"X","to":"X","updated":false}` and `tandem is already up to date (vX)` on stderr, and exits `0`.
+- **Updated**: prints `{"from":"X","to":"Y","updated":true}`, then `Updated tandem from X to Y` on stderr, with a reminder that a running `tandem serve` keeps the old binary until you restart it, and that the store migrates on the next command that opens it.
+- **`--version <x.y.z>`** (a leading `v` is accepted) installs that release instead of the newest. A version older than the running one is refused unless `--force` is given, because a store the newer release already migrated is then refused by the older binary and needs [the backup](store.md#the-backup); with `--force` the same warning goes to stderr.
+- **`--force`** also reinstalls the running release.
+- **`--check`** downloads and writes nothing. It prints `{"current":"X","latest":"Y","updateAvailable":true|false}` and exits `0` either way; a failed lookup exits `1`. It works on any build, a build from source included.
+
+It refuses with exit `1` and one stderr line saying what to run instead when: the binary was built from source (no release stamp; rebuild, or install a release with `install.sh`), the binary's directory is not writable (run the installer with `--reinstall` and that `--bin-dir`), `TANDEM_SERVER` is set (it acts on this machine's binary only), or the platform has no release archive. A failed lookup or download, a missing or malformed digest line, a checksum mismatch, an archive without exactly one regular `tandem` member or with an unsafe member path, and a failed smoke test also exit `1`. A malformed `--version` or an unknown flag exits `2`.
+
+### The new-version notice
+
+A release-built `tandem-cli` tells you when a newer release exists, with one stderr line after a verb's own output:
+
+```
+tandem 3.2.0 is available (you have 3.1.0). Run: tandem update
+```
+
+The answer is cached in `<home>/update-check.json` (`{"checkedAt", "latest"}`), which is not part of the store and not in an `export` archive. When the cache is missing or more than a day old, the run starts a background copy of `tandem` that asks `<base>/latest` once, with a 5 second timeout, and writes the cache; the command itself never waits on it, and any failure is silent. A failed lookup is stamped in the cache too, keeping the last `latest` it knew (or none), so an offline machine also tries once a day rather than on every run. The line is drawn from the cache as it was when the run started, so a release found by that check shows from the next run. So Tandem contacts github.com at most once a day, and only from a terminal.
+
+The notice and its check never run when stderr is not a terminal, when `CI` is set, when `TANDEM_NO_UPDATE_CHECK` is set to any non-empty value, on a build from source, or for `serve`, `update`, `import`, `--help` and `--version`. The `/mcp` endpoint and the board never check. The check never creates a home: with no home directory it writes no cache. Turn it off with `TANDEM_NO_UPDATE_CHECK=1`.
+
 ## serve
 
 Starts the board and the MCP endpoint. Its flags, environment variables and start-up checks are in [configuration](configuration.md#tandem-serve).
@@ -322,7 +353,7 @@ tandem-cli ticket list --status ready
 - `TANDEM_TOKEN` is sent as `Authorization: Bearer`. The CLI refuses to send it over plain `http://` to a host that is not loopback, and never prints it.
 - `TANDEM_AGENT` is sent as the `X-Tandem-Agent` header, so writes record the same actor as a local run.
 - `--home` is ignored: the server's home is the one used.
-- `serve`, `export`, `import`, `owner-link`, `note rename` and `note stats` have no remote form and refuse, naming themselves.
+- `serve`, `export`, `import`, `owner-link`, `update`, `note rename` and `note stats` have no remote form and refuse, naming themselves.
 
 ## Background
 
