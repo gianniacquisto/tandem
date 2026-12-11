@@ -206,3 +206,23 @@ fn a_verb_with_piped_stderr_prints_no_notice_and_writes_no_cache() {
     std::thread::sleep(std::time::Duration::from_millis(300));
     assert!(!home.join("update-check.json").exists());
 }
+
+#[test]
+fn a_leaked_check_variable_does_not_swallow_a_verb() {
+    let home = home();
+    let mut command = Command::new(BINARY);
+    command
+        .env_clear()
+        .env("HOME", &home)
+        .env("TANDEM_HOME", &home)
+        .env("TANDEM_UPDATE_CHECK_CHILD", &home)
+        .args(["label", "list"]);
+    keep_system_root(&mut command);
+    let output = command.output().expect("the binary runs");
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    assert!(
+        text(&output.stdout).contains("labels"),
+        "{}",
+        text(&output.stdout)
+    );
+}

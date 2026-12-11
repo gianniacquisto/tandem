@@ -432,9 +432,13 @@ struct NoteStatsArgs {
 // MARK: - The process
 
 fn main() -> ExitCode {
-    // The notice's background check is this binary run again with the home
-    // to refresh in this variable; it does that one thing and exits.
-    if let Some(home) = env::var_os(UPDATE_CHECK_CHILD) {
+    // The notice's background check is this binary run again with a reserved
+    // first argument and the home to refresh in a variable; it does that one
+    // thing and exits. Both must be present, so the variable leaking into a
+    // user's environment cannot turn every verb into a silent no-op.
+    if env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new(UPDATE_CHECK_ARG))
+        && let Some(home) = env::var_os(UPDATE_CHECK_CHILD)
+    {
         return background_check(Path::new(&home));
     }
     let cli = match Cli::try_parse() {
@@ -1684,6 +1688,10 @@ const LOOKUP_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
 /// Internal to this binary; the parent sets it on the copy it spawns.
 const UPDATE_CHECK_CHILD: &str = "TANDEM_UPDATE_CHECK_CHILD";
 
+/// The first argument the parent passes the background check, beside
+/// [`UPDATE_CHECK_CHILD`]. Not a verb: alone it is a usage error.
+const UPDATE_CHECK_ARG: &str = "__update-check";
+
 /// `update --check`'s answer.
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -1838,6 +1846,7 @@ fn new_version_notice(cli: &Cli) -> Option<String> {
 fn spawn_background_check(home: &Path) {
     let Ok(exe) = env::current_exe() else { return };
     let _ = std::process::Command::new(exe)
+        .arg(UPDATE_CHECK_ARG)
         .env(UPDATE_CHECK_CHILD, home)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())

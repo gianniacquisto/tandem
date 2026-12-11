@@ -451,7 +451,7 @@ fn facts(cache: Option<Cache>) -> NoticeFacts {
 fn cache(latest: &str, age: i64) -> Option<Cache> {
     Some(Cache {
         checked_at: 10 * DAY - age,
-        latest: version(latest),
+        latest: Some(version(latest)),
     })
 }
 
@@ -519,7 +519,7 @@ fn the_cache_round_trips_and_is_not_written_without_a_home() {
     let (dir, _) = installed();
     let entry = Cache {
         checked_at: 1_765_000_000,
-        latest: version("3.2.0"),
+        latest: Some(version("3.2.0")),
     };
     assert!(write_cache(&dir, &entry).expect("the cache writes"));
     assert_eq!(read_cache(&dir), Some(entry.clone()));
@@ -561,7 +561,54 @@ fn the_refresh_writes_the_cache_from_the_lookup() {
         read_cache(&dir),
         Some(Cache {
             checked_at: 1_765_000_000,
-            latest: version("9.9.9"),
+            latest: Some(version("9.9.9")),
+        })
+    );
+}
+
+#[test]
+fn a_failed_refresh_stamps_the_attempt_and_keeps_the_last_release() {
+    let fixture = Fixture::start(|_| {
+        let mut routes = HashMap::new();
+        routes.insert("/releases/latest".to_string(), ok("no redirect here"));
+        routes
+    });
+    let (dir, _) = installed();
+
+    // No release known yet: the attempt is stamped with no `latest`, so the
+    // notice waits a day and draws no line.
+    refresh(&dir, &fixture.base, Duration::from_secs(5), 10 * DAY).expect_err("the lookup fails");
+    let first = read_cache(&dir);
+    assert_eq!(
+        first,
+        Some(Cache {
+            checked_at: 10 * DAY,
+            latest: None,
+        })
+    );
+    let text = fs::read_to_string(dir.join(CACHE_FILE)).expect("the cache reads");
+    assert!(!text.contains("latest"), "{text}");
+    let after = notice(&NoticeFacts {
+        now: 10 * DAY + 60,
+        ..facts(first)
+    });
+    assert_eq!(after, Notice::default());
+
+    // A release found earlier survives a failed lookup, and still shows.
+    write_cache(
+        &dir,
+        &Cache {
+            checked_at: 0,
+            latest: Some(version("3.2.0")),
+        },
+    )
+    .expect("the cache writes");
+    refresh(&dir, &fixture.base, Duration::from_secs(5), 10 * DAY).expect_err("the lookup fails");
+    assert_eq!(
+        read_cache(&dir),
+        Some(Cache {
+            checked_at: 10 * DAY,
+            latest: Some(version("3.2.0")),
         })
     );
 }

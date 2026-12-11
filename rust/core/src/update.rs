@@ -462,17 +462,20 @@ pub fn writable(directory: &Path) -> bool {
 /// The last lookup's answer, as `<home>/update-check.json` holds it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Cache {
-    /// When the lookup answered, seconds since the Unix epoch.
+    /// When the last lookup ran, answered or not, seconds since the Unix
+    /// epoch: a failed lookup is stamped too, so the next one waits a day.
     pub checked_at: i64,
-    /// The newest release it found.
-    pub latest: Version,
+    /// The newest release a lookup found, kept across a failed one; `None`
+    /// when no lookup has answered yet.
+    pub latest: Option<Version>,
 }
 
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct CacheFile {
     checked_at: String,
-    latest: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    latest: Option<String>,
 }
 
 /// The cached answer, or `None` when the file is absent or unreadable in any
@@ -482,7 +485,10 @@ pub fn read_cache(home: &Path) -> Option<Cache> {
     let file: CacheFile = serde_json::from_str(&text).ok()?;
     Some(Cache {
         checked_at: store::decode(&file.checked_at)?,
-        latest: Version::parse(&file.latest)?,
+        latest: match file.latest {
+            Some(text) => Some(Version::parse(&text)?),
+            None => None,
+        },
     })
 }
 
@@ -495,7 +501,7 @@ pub fn write_cache(home: &Path, cache: &Cache) -> io::Result<bool> {
     }
     let text = serde_json::to_string(&CacheFile {
         checked_at: store::encode(cache.checked_at),
-        latest: cache.latest.to_string(),
+        latest: cache.latest.map(|latest| latest.to_string()),
     })
     .map_err(io::Error::other)?;
     let temp = home.join(format!(".{CACHE_FILE}.{}", std::process::id()));
@@ -506,9 +512,16 @@ pub fn write_cache(home: &Path, cache: &Cache) -> io::Result<bool> {
     written.map(|()| true)
 }
 
-/// Look the latest release up and cache it, stamped `now`.
+/// Look the latest release up and cache it, stamped `now`. A failed lookup is
+/// stamped as well, keeping the last release found, so an offline machine
+/// tries once a day rather than on every run; its error is still answered.
 pub fn refresh(home: &Path, base: &str, timeout: Duration, now: i64) -> Result<(), UpdateError> {
-    let latest = latest(base, timeout)?;
+    let found = latest(base, timeout);
+    let kept = || read_cache(home).and_then(|cache| cache.latest);
+    let latest = match &found {
+        Ok(version) => Some(*version),
+        Err(_) => kept(),
+    };
     write_cache(
         home,
         &Cache {
@@ -517,7 +530,7 @@ pub fn refresh(home: &Path, base: &str, timeout: Duration, now: i64) -> Result<(
         },
     )
     .map_err(|error| UpdateError::Write(error.to_string()))?;
-    Ok(())
+    found.map(|_| ())
 }
 
 // MARK: - The notice
@@ -566,12 +579,10 @@ pub fn notice(facts: &NoticeFacts) -> Notice {
     let line = facts
         .cache
         .as_ref()
-        .filter(|cache| cache.latest > running)
-        .map(|cache| {
-            format!(
-                "tandem {} is available (you have {running}). Run: tandem update",
-                cache.latest
-            )
+        .and_then(|cache| cache.latest)
+        .filter(|latest| *latest > running)
+        .map(|latest| {
+            format!("tandem {latest} is available (you have {running}). Run: tandem update")
         });
     Notice { check, line }
 }
