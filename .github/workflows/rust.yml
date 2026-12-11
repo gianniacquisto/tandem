@@ -169,7 +169,11 @@ jobs:
     name: test (${{ matrix.os }})
     needs: changes
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    # Windows gets 30 minutes: when the main push misses its cache key (any
+    # Cargo.lock change), the cold build, the suite and the cache save run
+    # past 15, the save is cancelled, and every later push misses again
+    # (TAN-975: runs 48790624063 and 48799532254). The others keep 15.
+    timeout-minutes: ${{ matrix.os == 'windows-latest' && 30 || 15 }}
     strategy:
       fail-fast: false
       matrix:
