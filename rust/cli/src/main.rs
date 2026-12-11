@@ -1432,6 +1432,11 @@ fn serve(home: &Home, args: &ServeArgs) -> Result<(), Failure> {
         let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         let watcher =
             tandem_core::serve::watch(context.store.clone(), changes.clone(), stop.clone());
+        // The once-a-day release check (TAN-970): a stamped build only, never
+        // with TANDEM_NO_UPDATE_CHECK, off every request path. It sleeps between
+        // looks and dies with the process, so it is never joined.
+        let _update_check =
+            tandem_core::serve::update_check(home.directory().to_path_buf(), &context.environment);
         let app = tandem_core::serve::router_with(context, changes);
         let outcome = tokio::select! {
             result = axum::serve(listener, app) => result.map_err(|error| {
@@ -1808,7 +1813,8 @@ fn self_update(args: &UpdateArgs) -> Result<(), Failure> {
 
 /// The notice for this run: the stderr line to print after the verb, if any,
 /// with the background check started when the cache is stale. Never on
-/// `serve` (a hot path agents read), `update` (it answers the question
+/// `serve` (a hot path agents read; it runs its own daily check and shows
+/// the notice on the board, TAN-970), `update` (it answers the question
 /// itself) or `import` (its home must stay empty), and never without a
 /// command; `--help` and `--version` have returned before this.
 fn new_version_notice(cli: &Cli) -> Option<String> {

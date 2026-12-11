@@ -612,3 +612,80 @@ fn a_failed_refresh_stamps_the_attempt_and_keeps_the_last_release() {
         })
     );
 }
+
+// MARK: - The serve's check and the board notice (TAN-970)
+
+#[test]
+fn the_serve_check_is_due_on_a_missing_or_day_old_cache_only() {
+    assert!(check_due(None, 10 * DAY));
+    assert!(check_due(cache("3.1.0", DAY).as_ref(), 10 * DAY));
+    assert!(check_due(cache("3.1.0", DAY + 1).as_ref(), 10 * DAY));
+    assert!(!check_due(cache("3.1.0", DAY - 1).as_ref(), 10 * DAY));
+    // A failed lookup is stamped too, so it waits its day like an answer.
+    let failed = Cache {
+        checked_at: 10 * DAY - 60,
+        latest: None,
+    };
+    assert!(!check_due(Some(&failed), 10 * DAY));
+}
+
+fn board(cache: Option<Cache>, opted_out: bool, dismissed: Option<&str>) -> Option<BoardNotice> {
+    board_notice(
+        cache.as_ref(),
+        version("3.1.0"),
+        opted_out,
+        dismissed.map(version),
+        DEFAULT_BASE_URL,
+    )
+}
+
+#[test]
+fn the_board_notice_shows_a_newer_cached_release() {
+    let notice = board(cache("3.2.0", 60), false, None).expect("a newer release shows");
+    assert_eq!(notice.latest, version("3.2.0"));
+    assert_eq!(notice.running, version("3.1.0"));
+    assert_eq!(
+        notice.notes_url,
+        "https://github.com/gianniacquisto/tandem/releases/tag/v3.2.0"
+    );
+    // A stale cache still shows what it knows: the serve's check refreshes it.
+    assert!(board(cache("3.2.0", 2 * DAY), false, None).is_some());
+}
+
+#[test]
+fn the_board_notice_stays_away_when_nothing_is_newer_or_it_is_suppressed() {
+    assert_eq!(board(cache("3.1.0", 60), false, None), None);
+    assert_eq!(board(cache("3.0.9", 60), false, None), None);
+    assert_eq!(board(None, false, None), None);
+    let failed = Cache {
+        checked_at: 10 * DAY,
+        latest: None,
+    };
+    assert_eq!(board(Some(failed), false, None), None);
+    assert_eq!(board(cache("3.2.0", 60), true, None), None);
+    assert_eq!(board(cache("3.2.0", 60), false, Some("3.2.0")), None);
+}
+
+#[test]
+fn a_dismissal_lasts_until_a_newer_release() {
+    assert!(board(cache("3.2.1", 60), false, Some("3.2.0")).is_some());
+    // A dismissal of a later version than the cache names (a cache rolled
+    // back by hand) does not hide an older one: only the exact version is.
+    assert!(board(cache("3.2.0", 60), false, Some("3.3.0")).is_some());
+}
+
+#[test]
+fn the_release_notes_link_honours_a_custom_base() {
+    let notice = board_notice(
+        cache("3.2.0", 60).as_ref(),
+        version("3.1.0"),
+        false,
+        None,
+        "https://mirror.example/tandem/releases",
+    )
+    .expect("a newer release shows");
+    assert_eq!(
+        notice.notes_url,
+        "https://mirror.example/tandem/releases/tag/v3.2.0"
+    );
+}

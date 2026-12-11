@@ -544,6 +544,7 @@ pub(super) fn board_with_sheet(
         account: context.shows_account(),
         people: context.shows_people(),
         ui_cookie: context.ui_cookie(),
+        update_notice: context.update_notice(),
         switcher,
         notes_face: false,
     })
@@ -606,6 +607,7 @@ fn render_response(
         account: context.shows_account(),
         people: context.shows_people(),
         ui_cookie: context.ui_cookie(),
+        update_notice: context.update_notice(),
         switcher,
         notes_face: false,
     })

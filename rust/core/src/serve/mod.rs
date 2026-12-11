@@ -62,6 +62,9 @@ mod project_switch;
 mod sheet;
 mod tokens;
 mod ui_state;
+mod update_notice;
+
+pub use update_notice::update_check;
 
 /// How often the watch stats the store's files. Short enough that a face
 /// updates before a human notices, and cheap because a tick stats twice and
@@ -154,6 +157,22 @@ impl ResolveContext for Arc<SessionContext> {
     /// but the actor: never the environment, so a request cannot move
     /// `TANDEM_HOME`.
     fn resolve(&self, parts: &Parts) -> Result<Context, Response> {
+        let mut context = self.resolve_principal(parts)?;
+        context.update_dismissed = update_notice::dismissed(&parts.headers, &context.ui_cookie());
+        Ok(context)
+    }
+}
+
+/// The principal half of [`ResolveContext::resolve`]: the context the guard's
+/// principal builds, before the request's UI state is read onto it.
+#[allow(clippy::result_large_err)]
+trait ResolvePrincipal {
+    fn resolve_principal(&self, parts: &Parts) -> Result<Context, Response>;
+}
+
+#[allow(clippy::result_large_err)]
+impl ResolvePrincipal for Arc<SessionContext> {
+    fn resolve_principal(&self, parts: &Parts) -> Result<Context, Response> {
         let Some(principal) = parts.extensions.get::<guard::Principal>() else {
             // The guard layer covers every route; reaching a handler without a
             // principal is a wiring fault, never a request to serve.
@@ -234,6 +253,10 @@ fn valid_actor_name(name: &str) -> bool {
 pub struct Context {
     session: Arc<SessionContext>,
     principal: guard::Principal,
+    /// The release this browser dismissed the update notice for (TAN-970),
+    /// read off its cookie when the context resolves; `None` when absent or
+    /// damaged.
+    update_dismissed: Option<crate::update::Version>,
 }
 
 impl Context {
@@ -241,6 +264,7 @@ impl Context {
         Self {
             session,
             principal: principal.clone(),
+            update_dismissed: None,
         }
     }
 
@@ -292,6 +316,31 @@ impl Context {
                 guard::Principal::MemberSession(member) => member.role == crate::store::Role::Admin,
                 guard::Principal::MemberToken(_) | guard::Principal::Operator => false,
             }
+    }
+
+    /// Whether the shell may draw the update notice (TAN-970): the owner (on
+    /// loopback, `--allow-unauthenticated`, the `TANDEM_TOKEN` holder and the
+    /// owner's browser session) and an admin's browser session, the people who
+    /// run the server. A member cannot update it, so never a member; a token
+    /// and the operator never open the board.
+    fn shows_update_notice(&self) -> bool {
+        match &self.principal {
+            guard::Principal::Owner => true,
+            guard::Principal::MemberSession(member) => member.role == crate::store::Role::Admin,
+            guard::Principal::MemberToken(_) | guard::Principal::Operator => false,
+        }
+    }
+
+    /// The update notice the shell draws for this viewer, or `None`.
+    fn update_notice(&self) -> Option<crate::update::BoardNotice> {
+        if !self.shows_update_notice() {
+            return None;
+        }
+        update_notice::notice(
+            self.store.home().directory(),
+            &self.environment,
+            self.update_dismissed,
+        )
     }
 
     /// Whether an answer about the server hides its absolute paths: a member's,
@@ -429,6 +478,7 @@ fn routes() -> Router<Arc<SessionContext>> {
             "/operator/v1/members/{name}",
             axum::routing::patch(operator::set_role).delete(operator::remove),
         )
+        .route("/update-notice/dismiss", post(update_notice::dismiss))
         .route("/notes", get(notes::notes_page))
         .route("/notes/graph", get(notes::note_graph_page))
         .route("/notes/graph.json", get(notes::note_graph))
@@ -841,6 +891,8 @@ struct PageView {
     /// The Notes face is drawn: its tab is the current one. The Notes face
     /// carries no switcher, so the shell cannot tell from `switcher`.
     notes_face: bool,
+    /// The header's newer-release notice (TAN-970), for the owner and admins.
+    update_notice: Option<crate::update::BoardNotice>,
 }
 
 impl PageView {

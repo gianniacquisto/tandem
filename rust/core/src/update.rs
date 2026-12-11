@@ -2,8 +2,9 @@
 //! once-a-day notice (TAN-968).
 //!
 //! One module serves the three doors that ask "is there a newer release?": the
-//! `tandem update` verb, the CLI's new-version notice and, later, the board's
-//! notice. They share [`latest`], so the answer cannot differ between them.
+//! `tandem update` verb, the CLI's new-version notice and the board's header
+//! notice (TAN-970). They share [`latest`] and one cache, so the answer cannot
+//! differ between them.
 //!
 //! - **The lookup** follows `<base>/latest` to its `/tag/vX.Y.Z` redirect, the
 //!   way `install.sh` does, and never calls the GitHub API (its budget is 60
@@ -572,10 +573,7 @@ pub fn notice(facts: &NoticeFacts) -> Notice {
     if facts.ci || facts.opted_out || !facts.terminal {
         return Notice::default();
     }
-    let check = facts
-        .cache
-        .as_ref()
-        .is_none_or(|cache| facts.now - cache.checked_at >= CHECK_INTERVAL_SECONDS);
+    let check = check_due(facts.cache.as_ref(), facts.now);
     let line = facts
         .cache
         .as_ref()
@@ -585,6 +583,70 @@ pub fn notice(facts: &NoticeFacts) -> Notice {
             format!("tandem {latest} is available (you have {running}). Run: tandem update")
         });
     Notice { check, line }
+}
+
+/// Whether a lookup is due: the cache is missing, or its last check, answered
+/// or not, is at least [`CHECK_INTERVAL_SECONDS`] old. The CLI's notice and the
+/// serve's background check share it, so neither fetches while the other's
+/// answer is fresh.
+pub fn check_due(cache: Option<&Cache>, now: i64) -> bool {
+    cache.is_none_or(|cache| now - cache.checked_at >= CHECK_INTERVAL_SECONDS)
+}
+
+// MARK: - The board notice
+
+/// What the board's header notice says (TAN-970): the release the cache names,
+/// the one serving the page, and where that release's notes are.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BoardNotice {
+    pub latest: Version,
+    pub running: Version,
+    /// `<base>/tag/v<latest>`, built from the parsed version and the configured
+    /// base, never from request input.
+    pub notes_url: String,
+}
+
+impl BoardNotice {
+    /// The CLI's line, word for word, so the two doors read the same.
+    pub fn line(&self) -> String {
+        format!(
+            "tandem {} is available (you have {}). Run: tandem update",
+            self.latest, self.running
+        )
+    }
+}
+
+/// The board's notice, or `None`: shown only when the cache names a release
+/// newer than `running`, the serve is not opted out, and this browser has not
+/// dismissed that exact release. A dismissal of an older release does not
+/// hide a newer one. Unlike the CLI's notice it does not need a stamped build:
+/// a build from source compares its crate version, so the e2e suite has a
+/// seam, and it never checks the network itself.
+pub fn board_notice(
+    cache: Option<&Cache>,
+    running: Version,
+    opted_out: bool,
+    dismissed: Option<Version>,
+    base: &str,
+) -> Option<BoardNotice> {
+    if opted_out {
+        return None;
+    }
+    let latest = cache?.latest.filter(|latest| *latest > running)?;
+    if dismissed == Some(latest) {
+        return None;
+    }
+    Some(BoardNotice {
+        latest,
+        running,
+        notes_url: format!("{base}/tag/v{latest}"),
+    })
+}
+
+/// The version the board compares against: the release stamp, else the crate
+/// version a build from source carries.
+pub fn running() -> Option<Version> {
+    stamped().or_else(|| Version::parse(crate::release_version()))
 }
 
 /// `TANDEM_NO_UPDATE_CHECK`'s reading: any non-empty value opts out.

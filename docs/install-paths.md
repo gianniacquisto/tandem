@@ -37,7 +37,7 @@ tandem update --version 2.4.0    # a specific release; an older one needs --forc
 
 It makes the same checks as the installer: this machine's archive, its own line in the release's `SHA256SUMS`, only the `tandem` member, and a `--version` smoke test of the new binary before it is renamed over the old one. Any failure leaves the old binary in place. It refuses, saying what to run instead, for a build from source, a binary in a directory it cannot write, or Windows, where `install.ps1 -Reinstall` stays the upgrade. The details, answers and exit codes are in the [CLI reference](cli.md#update). The installer's `--reinstall` below still works and does the same job.
 
-A release-built `tandem-cli` also prints one line on stderr when a newer release exists. To know that, Tandem contacts github.com at most once a day, in the background, only when the command runs in a terminal, and never from `tandem serve`, the board or `/mcp`. Set `TANDEM_NO_UPDATE_CHECK=1` to turn the check and the line off ([the notice](cli.md#the-new-version-notice)).
+A release-built `tandem-cli` also prints one line on stderr when a newer release exists, and the board shows the same line in its header to the owner and admins. To know that, Tandem contacts github.com at most once a day, in the background: from the CLI only when the command runs in a terminal, and from a release-built `tandem serve` in one background thread, never on a request and never from `/mcp`. The two share one cache, so one check serves both. Set `TANDEM_NO_UPDATE_CHECK=1` to turn the checks, the line and the board notice off ([the notice](cli.md#the-new-version-notice)).
 
 ## Install, upgrade, reinstall, uninstall
 

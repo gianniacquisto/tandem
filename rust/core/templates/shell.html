@@ -45,6 +45,21 @@
         <a class="shell__tab" href="/notes"{% if notes_face %} aria-current="page"{% endif %}>Notes</a>
       </nav>
       {%- endif %}
+      {%- if let Some(notice) = update_notice %}
+      {#- The newer-release notice (TAN-970): the CLI's line, the restart hint in
+          the title and the accessible name. The dismiss is a plain form, so it
+          works without script; htmx swaps the chip out in place. -#}
+      <div class="update-chip" role="status" title="{{ notice.line() }} on the server, then restart tandem serve." aria-label="{{ notice.line() }} on the server, then restart tandem serve.">
+        <span class="update-chip__dot" aria-hidden="true"></span>
+        <span class="update-chip__text"><a class="update-chip__link" href="{{ notice.notes_url }}" target="_blank" rel="noopener">tandem {{ notice.latest }}</a> is available (you have {{ notice.running }}). Run: <code>tandem update</code></span>
+        <form class="update-chip__form" method="post" action="/update-notice/dismiss" hx-post="/update-notice/dismiss" hx-target="closest .update-chip" hx-swap="outerHTML">
+          <input type="hidden" name="version" value="{{ notice.latest }}">
+          <button type="submit" class="update-chip__dismiss" aria-label="Dismiss until the next release" title="Dismiss until the next release">
+            <svg class="update-chip__icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg>
+          </button>
+        </form>
+      </div>
+      {%- endif %}
       <details class="menu theme-menu">
         <summary class="menu__button" aria-label="Appearance and style">
           <svg class="menu__icon" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6"/><path d="M8 2v12"/></svg>
