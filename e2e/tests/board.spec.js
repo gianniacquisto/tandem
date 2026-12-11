@@ -885,4 +885,50 @@ test.describe('Tandem serve browser suite', () => {
       await srv.stop();
     }
   });
+
+  test('21. /tag in the editor opens the link menu with no brackets typed, a pick writes [[Roadmap]], and the tag shows as a chip off the active line', async ({ page }, testInfo) => {
+    const srv = await startServer();
+    try {
+      srv.cli(['note', 'create', '--path', 'Roadmap.md']);
+      await page.goto(`${srv.baseURL}/notes?path=Index.md`);
+      const editor = page.locator('[data-live]');
+      await expect(editor).toBeVisible();
+
+      await editor.click();
+      await page.keyboard.press('End');
+      await page.keyboard.type('\nSee ');
+      await page.keyboard.type('/tag');
+      const slash = page.locator('#slash-menu');
+      await expect(slash.locator('[aria-selected="true"]')).toContainText('Tag');
+      await page.keyboard.press('Enter');
+
+      // The slash menu gives way to the link menu, and `/tag` to `[[`.
+      await expect(slash).toHaveCount(0);
+      const links = page.locator('#link-menu');
+      await expect(links).toBeVisible();
+      await expect(editor).toContainText('See [[');
+      await expect(editor).not.toContainText('/tag');
+
+      await page.keyboard.type('Road');
+      await expect(links.locator('[aria-selected="true"]')).toContainText('Roadmap');
+      const savePromise = page.waitForResponse((res) => res.url().includes('/notes/save') && res.status() === 200);
+      await page.keyboard.press('Enter');
+      await expect(links).toHaveCount(0);
+      await savePromise;
+      expect(srv.readNote()).toContain('See [[Roadmap]]');
+
+      // Off the line being edited, the tag is a chip with its brackets hidden.
+      await page.keyboard.press('ArrowUp');
+      const chip = editor.locator('.lp__wiki--follow', { hasText: 'Roadmap' });
+      await expect(chip).toHaveCSS('border-radius', '999px');
+      await expect(chip.locator('.lp__m').first()).toBeHidden();
+
+      await testInfo.attach('end-state', {
+        body: await page.screenshot({ fullPage: true }),
+        contentType: 'image/png',
+      });
+    } finally {
+      await srv.stop();
+    }
+  });
 });

@@ -2205,6 +2205,7 @@
   // ordinary characters until an item turns the line into that block.
   var SLASH_ITEMS = [
     { id: 'text', glyph: 'T', label: 'Text', hint: '', terms: ['text', 'plain', 'paragraph', 'p'] },
+    { id: 'tag', glyph: '#', label: 'Tag', hint: '[[', terms: ['tag', 'link', 'mention', 'wikilink'] },
     { id: 'h1', glyph: 'H1', label: 'Heading 1', hint: '#', terms: ['heading 1', 'h1', 'title'] },
     { id: 'h2', glyph: 'H2', label: 'Heading 2', hint: '##', terms: ['heading 2', 'h2'] },
     { id: 'h3', glyph: 'H3', label: 'Heading 3', hint: '###', terms: ['heading 3', 'h3'] },
@@ -2523,6 +2524,10 @@
       this.applyLink(menu, item, selection.end);
       return;
     }
+    if (item.id === 'tag') {
+      this.applyTag(menu, selection.end);
+      return;
+    }
     var bounds = this.lineBounds(menu.from);
     var line = this.text.slice(bounds.from, bounds.to);
     var at = menu.from - bounds.from;
@@ -2573,6 +2578,14 @@
     var end = this.text.slice(caret, caret + 2) === ']]' ? caret + 2 : caret;
     this.history[this.position].at = 0;
     this.replace(menu.from, end, link, menu.from + link.length);
+  };
+
+  // `/tag` and its query give way to `[[`, and the link menu opens on it, so
+  // a tag is picked the way a typed `[[` picks one. Its own undo step.
+  Live.prototype.applyTag = function (menu, caret) {
+    this.history[this.position].at = 0;
+    this.replace(menu.from, Math.max(caret, menu.from + 1), '[[', menu.from + 2);
+    this.menuOpen('link', menu.from);
   };
 
   // MARK: - The link menu's list

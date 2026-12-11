@@ -5629,15 +5629,18 @@ body.pane-dragging * {
   white-space: nowrap;
 }
 
-/* The same chip in the live editor: the source characters stay. */
-.lp__wiki--typed {
+/* The same chip in the live editor, on every followable link (a tag): the
+ * source characters stay, and the brackets show only on the line being edited. */
+.lp__wiki--typed,
+.lp__wiki--follow {
   padding: 0 6px;
   border-radius: 999px;
   background: var(--wikilink-chip);
   color: var(--ink);
 }
 
-.lp__wiki--typed.wikilink--broken {
+.lp__wiki--typed.wikilink--broken,
+.lp__wiki--follow.wikilink--broken {
   background: var(--wikilink-chip-broken);
 }
 
