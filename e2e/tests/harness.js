@@ -42,6 +42,10 @@ function runCli(bin, home, userHome, args) {
  * answers `baseURL` at `localhost`, where a browser keeps the `Secure` session
  * cookie over plain http. `ownerLink()` runs `owner-link` on the home and
  * returns the printed link.
+ *
+ * With `{ updateCache: 'X.Y.Z' }` it writes `<home>/update-check.json` naming
+ * that release before the serve starts, as a release check would, so the board
+ * draws its update notice (TAN-970). A dev build never checks the network.
  */
 async function startServer(options = {}) {
   const bin = resolveBinary();
@@ -66,6 +70,13 @@ async function startServer(options = {}) {
   const env = { ...process.env, TANDEM_HOME: home, HOME: userHome };
   delete env.TANDEM_AGENT;
   delete env.TANDEM_TOKEN;
+  if (options.updateCache) {
+    delete env.TANDEM_NO_UPDATE_CHECK;
+    fs.writeFileSync(
+      path.join(home, 'update-check.json'),
+      JSON.stringify({ checkedAt: new Date().toISOString().replace(/\.\d+Z$/, 'Z'), latest: options.updateCache }),
+    );
+  }
   if (options.token) {
     env.TANDEM_TOKEN = require('node:crypto').randomBytes(32).toString('hex');
   }

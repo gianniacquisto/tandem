@@ -21,6 +21,8 @@ Never a flag value (a flag shows in a process listing), never stored, never in a
 
 With no operator key set the whole family answers `404`.
 
+A hosting service that updates the binary itself sets `TANDEM_NO_UPDATE_CHECK=1` in the serve's environment: the serve then never asks github.com for releases, and the board never tells the instance's owner to run `tandem update` ([self-hosting](self-hosting.md#updates)).
+
 ## Requests
 
 Every request carries `Authorization: Bearer <operator key>` and nothing else that names a caller. The policy is its own, beside the JSON one of `/mcp` and the form one of the board:

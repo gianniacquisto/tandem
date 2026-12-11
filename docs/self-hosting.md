@@ -135,6 +135,12 @@ Backups, moving a home and upgrading: [store.md](store.md).
 
 The board and the notes carry a footer with the running version and a link to the source the binary was built from: the release tag on a release build, the repository root on a dev build. A host that modifies Tandem points `repository` in `rust/Cargo.toml` at its own public source, so the link stays true to what it runs (AGPL-3.0 section 13).
 
+### Updates
+
+A release-built `tandem serve` asks github.com for the newest release at most once a day, in one background thread that never holds up a request, and keeps the answer in `update-check.json` in the home, the same cache `tandem-cli` uses. When a newer release is known, the owner and admins see a notice in the board's header, `tandem X is available (you have Y). Run: tandem update`, with the release notes behind the version. Members never see it: they cannot update the server. Its dismiss hides it in that browser until the next release.
+
+To update, run `tandem update` on the server as the user that owns the binary, then restart the service (`systemctl restart tandem`): the running serve keeps the old binary until it restarts. A hosted instance whose owner cannot update the binary sets `TANDEM_NO_UPDATE_CHECK=1` in the service's environment, which stops the check and the notice. The CLI's side is in [the new-version notice](cli.md#the-new-version-notice).
+
 ## Recovery
 
 - **A person lost their sign-in key.** An admin reissues it on `/people`.

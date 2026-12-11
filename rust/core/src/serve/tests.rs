@@ -6623,6 +6623,7 @@ const ROUTE_TABLE: &[(&str, &str, &str)] = &[
     ("POST", "/notes/rename", "/notes/rename"),
     ("POST", "/notes/delete", "/notes/delete"),
     ("POST", "/notes/restore", "/notes/restore"),
+    ("POST", "/update-notice/dismiss", "/update-notice/dismiss"),
 ];
 
 fn table_request(method: &str, uri: &str, token: &str) -> Request<Body> {
@@ -12237,4 +12238,243 @@ async fn the_owner_link_routes_do_not_exist_off_token_mode() {
             .expect("the request builds");
         assert_eq!(send(app, post).await.0, StatusCode::NOT_FOUND);
     }
+}
+
+// MARK: - The update notice (TAN-970)
+
+/// Write `update-check.json` into the store's home, as the CLI's or the serve's
+/// check would, naming `latest`.
+fn cache_latest(store: &Store, latest: &str) {
+    let home = store.home().directory();
+    std::fs::create_dir_all(home).expect("the home is creatable");
+    crate::update::write_cache(
+        home,
+        &crate::update::Cache {
+            checked_at: crate::store::unix_now(),
+            latest: crate::update::Version::parse(latest),
+        },
+    )
+    .expect("the cache writes");
+}
+
+/// The dismissal cookie's pair for this serve's port, encoded as the server
+/// writes it.
+fn dismissed_cookie(version: &str) -> String {
+    let line = ui_state::set_cookie(&ui_state::prefix(7700), "update-dismissed", &version)
+        .expect("the cookie encodes");
+    line.to_str()
+        .expect("the line is text")
+        .split(';')
+        .next()
+        .expect("a pair")
+        .to_string()
+}
+
+fn loopback_get_with_cookie(uri: &str, cookie: &str) -> Request<Body> {
+    Request::builder()
+        .uri(uri)
+        .header(header::HOST, "127.0.0.1:7700")
+        .header(header::COOKIE, cookie)
+        .body(Body::empty())
+        .expect("the request builds")
+}
+
+const CHIP: &str = "class=\"update-chip\"";
+
+#[tokio::test]
+async fn the_owner_sees_the_update_notice_with_the_cli_wording_and_the_release_notes() {
+    let _serial = ONE_AT_A_TIME.lock().await;
+    let sandbox = Sandbox::new("update-notice-owner");
+    let store = sandbox.store();
+    setup_board(&store);
+    cache_latest(&store, "999.0.0");
+    let app = router(context(store.clone()));
+    let (status, _, page) = get(&app, "/board").await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(page.contains(CHIP), "{page}");
+    let running = crate::update::running().expect("the crate version parses");
+    assert!(page.contains("role=\"status\""), "{page}");
+    assert!(
+        page.contains(&format!(
+            "tandem 999.0.0 is available (you have {running}). Run: tandem update on the server, then restart tandem serve."
+        )),
+        "the full sentence is the chip's title and accessible name: {page}"
+    );
+    assert!(
+        page.contains(
+            "href=\"https://github.com/gianniacquisto/tandem/releases/tag/v999.0.0\" target=\"_blank\" rel=\"noopener\""
+        ),
+        "{page}"
+    );
+    assert!(page.contains("<code>tandem update</code>"), "{page}");
+    assert!(
+        page.contains("action=\"/update-notice/dismiss\"")
+            && page.contains("name=\"version\" value=\"999.0.0\"")
+            && page.contains("aria-label=\"Dismiss until the next release\""),
+        "{page}"
+    );
+    // The chip sits before the appearance menu.
+    assert!(page.find(CHIP) < page.find("class=\"menu theme-menu\""));
+    // The notes face draws the same shell.
+    let (_, _, notes) = get(&app, "/notes").await;
+    assert!(notes.contains(CHIP), "{notes}");
+    // A partial never carries it.
+    let partial = Request::builder()
+        .uri("/board?project=Main")
+        .header(header::HOST, "127.0.0.1:7700")
+        .header("hx-request", "true")
+        .body(Body::empty())
+        .expect("the request builds");
+    let (_, _, fragment) = send(&app, partial).await;
+    assert!(!fragment.contains(CHIP), "{fragment}");
+}
+
+#[tokio::test]
+async fn no_cache_an_up_to_date_cache_or_the_opt_out_draws_no_notice() {
+    let _serial = ONE_AT_A_TIME.lock().await;
+    let sandbox = Sandbox::new("update-notice-none");
+    let store = sandbox.store();
+    setup_board(&store);
+    let app = router(context(store.clone()));
+    let (_, _, page) = get(&app, "/board").await;
+    assert!(!page.contains(CHIP), "no cache: {page}");
+    let running = crate::update::running().expect("the crate version parses");
+    cache_latest(&store, &running.to_string());
+    let (_, _, page) = get(&app, "/board").await;
+    assert!(!page.contains(CHIP), "up to date: {page}");
+    cache_latest(&store, "999.0.0");
+    let opted_out = router(SessionContext {
+        environment: HashMap::from([(
+            crate::update::NO_CHECK_VARIABLE.to_string(),
+            "1".to_string(),
+        )]),
+        ..context(store.clone())
+    });
+    let (_, _, page) = get(&opted_out, "/board").await;
+    assert!(!page.contains(CHIP), "opted out: {page}");
+}
+
+#[tokio::test]
+async fn a_dismissal_cookie_hides_that_release_only() {
+    let _serial = ONE_AT_A_TIME.lock().await;
+    let sandbox = Sandbox::new("update-notice-cookie");
+    let store = sandbox.store();
+    setup_board(&store);
+    cache_latest(&store, "999.0.0");
+    let app = router(context(store.clone()));
+    let (_, _, page) = send(
+        &app,
+        loopback_get_with_cookie("/board", &dismissed_cookie("999.0.0")),
+    )
+    .await;
+    assert!(!page.contains(CHIP), "{page}");
+    let (_, _, page) = send(
+        &app,
+        loopback_get_with_cookie("/board", &dismissed_cookie("998.0.0")),
+    )
+    .await;
+    assert!(page.contains(CHIP), "an older dismissal: {page}");
+    // A damaged value reads as absent, and is never echoed.
+    let (_, _, page) = send(
+        &app,
+        loopback_get_with_cookie("/board", "tandem_7700_update-dismissed=%3Cscript%3E"),
+    )
+    .await;
+    assert!(page.contains(CHIP), "{page}");
+    assert!(!page.contains("<script>"), "{page}");
+}
+
+#[tokio::test]
+async fn the_dismiss_route_sets_the_cookie_and_answers_each_door() {
+    let _serial = ONE_AT_A_TIME.lock().await;
+    let sandbox = Sandbox::new("update-notice-dismiss");
+    let store = sandbox.store();
+    setup_board(&store);
+    cache_latest(&store, "999.0.0");
+    let app = router(context(store.clone()));
+    // A plain form: 303 back to the page it came from, the cookie set.
+    let mut plain = form_request("/update-notice/dismiss", "version=999.0.0");
+    plain.headers_mut().insert(
+        header::REFERER,
+        HeaderValue::from_static("http://127.0.0.1:7700/notes?path=a.md"),
+    );
+    let (status, headers, _) = send_once(&app, plain).await;
+    assert_eq!(status, StatusCode::SEE_OTHER);
+    assert_eq!(headers[header::LOCATION], "/notes?path=a.md");
+    let set = headers[header::SET_COOKIE].to_str().unwrap().to_string();
+    assert!(
+        set.starts_with(&format!("{}; Path=/", dismissed_cookie("999.0.0"))),
+        "{set}"
+    );
+    // A referer from elsewhere, or none, lands on the board.
+    let mut foreign = form_request("/update-notice/dismiss", "version=999.0.0");
+    foreign.headers_mut().insert(
+        header::REFERER,
+        HeaderValue::from_static("http://elsewhere.example/board"),
+    );
+    let (status, headers, _) = send_once(&app, foreign).await;
+    assert_eq!(status, StatusCode::SEE_OTHER);
+    assert_eq!(headers[header::LOCATION], "/board");
+    // htmx: an empty 200, so the chip swaps out in place.
+    let mut htmx = form_request("/update-notice/dismiss", "version=999.0.0");
+    htmx.headers_mut()
+        .insert("hx-request", HeaderValue::from_static("true"));
+    let (status, headers, body) = send_once(&app, htmx).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(body.is_empty(), "{body}");
+    assert!(headers.contains_key(header::SET_COOKIE));
+    // A version that is not X.Y.Z is refused and sets nothing.
+    for bad in ["version=latest", "version=", ""] {
+        let (status, headers, _) =
+            send_once(&app, form_request("/update-notice/dismiss", bad)).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{bad}");
+        assert!(!headers.contains_key(header::SET_COOKIE), "{bad}");
+    }
+    // Another origin is refused as every board write is.
+    let mut cross = form_request("/update-notice/dismiss", "version=999.0.0");
+    cross.headers_mut().insert(
+        header::ORIGIN,
+        HeaderValue::from_static("http://evil.example"),
+    );
+    let (status, headers, _) = send_once(&app, cross).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert!(!headers.contains_key(header::SET_COOKIE));
+}
+
+#[tokio::test]
+async fn admins_see_the_update_notice_and_members_neither_see_nor_dismiss_it() {
+    let _serial = ONE_AT_A_TIME.lock().await;
+    let sandbox = Sandbox::new("update-notice-team");
+    let store = sandbox.store();
+    setup_board(&store);
+    cache_latest(&store, "999.0.0");
+    store
+        .member_add("alice", crate::store::Role::Admin, NOW)
+        .unwrap();
+    store
+        .member_add("bob", crate::store::Role::Member, NOW)
+        .unwrap();
+    let app = remote_app(store.clone(), TOKEN);
+    let owner = sign_in_with(&app, TOKEN).await;
+    let alice = sign_in_with(&app, &issue_key(&store, "alice")).await;
+    let bob = sign_in_with(&app, &issue_key(&store, "bob")).await;
+    for cookie in [&owner, &alice] {
+        let (_, _, board) = send(&app, cookie_get("/board", cookie)).await;
+        assert!(board.contains(CHIP), "{board}");
+        let (status, _, _) = send_once(
+            &app,
+            token_post("/update-notice/dismiss", &[("version", "999.0.0")], cookie),
+        )
+        .await;
+        assert_eq!(status, StatusCode::SEE_OTHER);
+    }
+    let (_, _, board) = send(&app, cookie_get("/board", &bob)).await;
+    assert!(!board.contains(CHIP), "{board}");
+    let (status, headers, _) = send_once(
+        &app,
+        token_post("/update-notice/dismiss", &[("version", "999.0.0")], &bob),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert!(!headers.contains_key(header::SET_COOKIE));
 }

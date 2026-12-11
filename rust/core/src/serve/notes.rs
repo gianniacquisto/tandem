@@ -1268,6 +1268,7 @@ fn notes_page_response(context: &Context, headers: &HeaderMap, body: String) -> 
         account: context.shows_account(),
         people: context.shows_people(),
         ui_cookie: context.ui_cookie(),
+        update_notice: context.update_notice(),
         switcher: None,
         notes_face: true,
     })

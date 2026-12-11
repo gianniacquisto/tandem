@@ -931,4 +931,47 @@ test.describe('Tandem serve browser suite', () => {
       await srv.stop();
     }
   });
+
+  test('22. the update notice shows from a cached newer release, dismisses in place, and stays gone after reload', async ({ page }, testInfo) => {
+    const srv = await startServer({ updateCache: '999.0.0' });
+    try {
+      await page.goto(`${srv.baseURL}/board`);
+      const chip = page.locator('.shell__header .update-chip');
+      await expect(chip).toBeVisible();
+      await expect(chip).toContainText('tandem 999.0.0 is available');
+      await expect(chip).toContainText('Run: tandem update');
+      await expect(chip).toHaveAttribute('title', /on the server, then restart tandem serve\.$/);
+      await expect(chip.locator('a')).toHaveAttribute('href', /\/tag\/v999\.0\.0$/);
+      await testInfo.attach('notice', {
+        body: await page.screenshot({ fullPage: true }),
+        contentType: 'image/png',
+      });
+
+      // The dismiss swaps the chip out in place: no navigation.
+      const dismissed = page.waitForResponse((res) => res.url().includes('/update-notice/dismiss') && res.status() === 200);
+      await chip.getByRole('button', { name: 'Dismiss until the next release' }).click();
+      await dismissed;
+      await expect(chip).toHaveCount(0);
+      expect(new URL(page.url()).pathname).toBe('/board');
+
+      // The cookie keeps it gone on the first paint after a reload.
+      await page.reload();
+      await expect(page.locator('.board__column[data-status="backlog"] .ticket-card')).toContainText('First card');
+      await expect(chip).toHaveCount(0);
+
+      // Smoke: one write on the board.
+      const backlogCol = page.locator('.board__column[data-status="backlog"]');
+      const readyCol = page.locator('.board__column[data-status="ready"]');
+      await backlogCol.locator('.ticket-card').dragTo(readyCol);
+      await expect(readyCol.locator('.ticket-card')).toContainText('First card');
+      expect(JSON.parse(srv.cli(['ticket', 'show', '--id', srv.ticket.ref])).status).toBe('ready');
+
+      await testInfo.attach('end-state', {
+        body: await page.screenshot({ fullPage: true }),
+        contentType: 'image/png',
+      });
+    } finally {
+      await srv.stop();
+    }
+  });
 });

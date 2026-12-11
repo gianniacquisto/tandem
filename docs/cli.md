@@ -330,7 +330,9 @@ tandem 3.2.0 is available (you have 3.1.0). Run: tandem update
 
 The answer is cached in `<home>/update-check.json` (`{"checkedAt", "latest"}`), which is not part of the store and not in an `export` archive. When the cache is missing or more than a day old, the run starts a background copy of `tandem` that asks `<base>/latest` once, with a 5 second timeout, and writes the cache; the command itself never waits on it, and any failure is silent. A failed lookup is stamped in the cache too, keeping the last `latest` it knew (or none), so an offline machine also tries once a day rather than on every run. The line is drawn from the cache as it was when the run started, so a release found by that check shows from the next run. So Tandem contacts github.com at most once a day, and only from a terminal.
 
-The notice and its check never run when stderr is not a terminal, when `CI` is set, when `TANDEM_NO_UPDATE_CHECK` is set to any non-empty value, on a build from source, or for `serve`, `update`, `import`, `--help` and `--version`. The `/mcp` endpoint and the board never check. The check never creates a home: with no home directory it writes no cache. Turn it off with `TANDEM_NO_UPDATE_CHECK=1`.
+The notice and its check never run when stderr is not a terminal, when `CI` is set, when `TANDEM_NO_UPDATE_CHECK` is set to any non-empty value, on a build from source, or for `serve`, `update`, `import`, `--help` and `--version`. The `/mcp` endpoint never checks. The check never creates a home: with no home directory it writes no cache. Turn it off with `TANDEM_NO_UPDATE_CHECK=1`.
+
+The board shows the same line as a notice in its header, to the owner and to admins (see [self-hosting](self-hosting.md#updates)). `tandem serve` keeps the same cache fresh with its own background check, at most once a day, and draws the notice from it on each full page load, so a check made by either door reaches the other. The serve's check runs only on a release build and never with `TANDEM_NO_UPDATE_CHECK` set; the notice reads a cache someone else wrote on any build, comparing a build from source by its crate version.
 
 ## serve
 
