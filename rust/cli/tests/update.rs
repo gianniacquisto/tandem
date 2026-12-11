@@ -73,7 +73,16 @@ fn tandem(home: &PathBuf, base: Option<&str>, args: &[&str]) -> Output {
     if let Some(base) = base {
         command.env("TANDEM_BASE_URL", base);
     }
+    keep_system_root(&mut command);
     command.output().expect("the binary runs")
+}
+
+/// Windows sockets do not start without `SystemRoot` (os error 10106), so a
+/// cleared environment keeps it.
+fn keep_system_root(command: &mut Command) {
+    if let Some(root) = std::env::var_os("SystemRoot") {
+        command.env("SystemRoot", root);
+    }
 }
 
 fn text(bytes: &[u8]) -> String {
@@ -141,14 +150,15 @@ fn update_check_exits_one_when_the_lookup_fails() {
 #[test]
 fn update_refuses_by_name_under_a_remote_target() {
     let home = home();
-    let output = Command::new(BINARY)
+    let mut command = Command::new(BINARY);
+    command
         .env_clear()
         .env("HOME", &home)
         .env("TANDEM_HOME", &home)
         .env("TANDEM_SERVER", "http://127.0.0.1:1")
-        .args(["update", "--check"])
-        .output()
-        .expect("the binary runs");
+        .args(["update", "--check"]);
+    keep_system_root(&mut command);
+    let output = command.output().expect("the binary runs");
     assert_eq!(output.status.code(), Some(1));
     let stderr = text(&output.stderr);
     assert!(stderr.contains("tandem update"), "{stderr}");
