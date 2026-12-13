@@ -159,7 +159,7 @@
             <a class="note-tabs__tab" role="tab" aria-selected="{% if tab.selected %}true{% else %}false{% endif %}"
                tabindex="{% if tab.stop %}0{% else %}-1{% endif %}" title="{{ tab.path }}"
                href="{{ tab.href }}" hx-get="{{ tab.href }}" hx-target="#notes-root" hx-swap="outerHTML"
-               hx-replace-url="true"><span class="note-tabs__name">{{ tab.name }}</span>{% if !tab.folder.is_empty() %}<span class="note-tabs__folder">{{ tab.folder }}</span>{% endif %}</a>
+               hx-replace-url="true"><span class="note-tabs__name"><span class="note-tabs__name-text">{{ tab.name }}</span></span>{% if !tab.folder.is_empty() %}<span class="note-tabs__folder">{{ tab.folder }}</span>{% endif %}</a>
             <a class="note-tabs__close" tabindex="-1" aria-label="Close {{ tab.name }}"
                href="{{ tab.close_href }}" hx-get="{{ tab.close_href }}" hx-target="#notes-root" hx-swap="outerHTML"
                hx-replace-url="true">×</a>
