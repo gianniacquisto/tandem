@@ -3,6 +3,10 @@
 //! semver tag, `release-notes.sh` reads a patch tag's cherry-pick trailers, and
 //! `lock-bumps.sh` names the crates a lock change bumped.
 
+// The scripts run on the Linux runner; the Windows `test` leg has no POSIX `sh`
+// with these paths, so the whole file is Unix-only.
+#![cfg(unix)]
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
