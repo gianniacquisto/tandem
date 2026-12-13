@@ -51,3 +51,6 @@ tower.workspace = true
 # The captured test subscriber the serve's log tests install around a request.
 tracing-subscriber.workspace = true
 uuid.workspace = true
+# The workflow-syntax test parses every workflow file as YAML. Already in the
+# tree through comrak's syntect (RUSTSEC-2024-0320 is ignored in deny.toml).
+yaml-rust = "0.4"
