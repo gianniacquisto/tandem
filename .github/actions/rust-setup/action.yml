@@ -15,6 +15,9 @@ inputs:
   save:
     description: "'true' uses the combined cache step (restore, then save when the job ends); otherwise restore only."
     default: "false"
+  cache:
+    description: "'false' skips the cargo and target cache entirely: the job builds from scratch (TAN-977)."
+    default: "true"
 
 outputs:
   cache-hit:
@@ -45,7 +48,7 @@ runs:
 
     - name: Restore the cargo and target cache
       id: restore
-      if: inputs.enabled != 'false' && inputs.save != 'true'
+      if: inputs.enabled != 'false' && inputs.cache != 'false' && inputs.save != 'true'
       uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
       with:
         path: |
@@ -58,7 +61,7 @@ runs:
           ${{ runner.os }}-${{ inputs.key }}-${{ steps.toolchain.outputs.channel }}-
 
     - name: Cache cargo and target
-      if: inputs.enabled != 'false' && inputs.save == 'true'
+      if: inputs.enabled != 'false' && inputs.cache != 'false' && inputs.save == 'true'
       uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
       with:
         path: |

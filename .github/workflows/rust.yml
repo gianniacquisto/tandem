@@ -37,9 +37,11 @@ name: Rust
 # local `rust-setup` action), `deny` is the one third-party action,
 # `rust-toolchain.toml` pins the version and the two components, rustup ships
 # on every hosted runner, and nothing here reads a secret or prints an
-# environment. The cargo and target cache is saved only by a push to `main`;
-# pull-request runs restore it and never write, so a PR cannot poison the cache
-# a later `main` or tag run reads and does not fill the repository quota.
+# environment. No job here caches cargo or `rust/target`: every run builds
+# from scratch with incremental compilation off (TAN-977). The cache was
+# 3.4 GB on Windows, cost about 1.5 minutes to restore on every run and about
+# 10 to save after a `Cargo.lock` change, and saved little compile time.
+# `release.yml` keeps its own cache.
 
 on:
   push:
@@ -60,6 +62,11 @@ permissions:
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  # Incremental data is for rebuilding after small edits; a CI build starts
+  # from nothing every time, so it only costs time and disk.
+  CARGO_INCREMENTAL: "0"
 
 defaults:
   run:
@@ -117,10 +124,11 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Set up the Rust toolchain and cache
+      - name: Set up the Rust toolchain
         id: setup
         uses: ./.github/actions/rust-setup
         with:
+          cache: "false"
           enabled: ${{ needs.changes.outputs.code }}
           key: fmt
 
@@ -143,10 +151,11 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Set up the Rust toolchain and cache
+      - name: Set up the Rust toolchain
         id: setup
         uses: ./.github/actions/rust-setup
         with:
+          cache: "false"
           enabled: ${{ needs.changes.outputs.code }}
           key: clippy
 
@@ -154,25 +163,13 @@ jobs:
         if: needs.changes.outputs.code != 'false'
         run: cargo clippy --all-targets -- -D warnings
 
-      - name: Save the cache (main pushes only)
-        if: github.event_name == 'push' && steps.setup.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-            rust/target
-          key: ${{ steps.setup.outputs.cache-primary-key }}
 
   test:
     name: test (${{ matrix.os }})
     needs: changes
     runs-on: ${{ matrix.os }}
-    # Windows gets 30 minutes: when the main push misses its cache key (any
-    # Cargo.lock change), the cold build, the suite and the cache save run
-    # past 15, the save is cancelled, and every later push misses again
-    # (TAN-975: runs 48790624063 and 48799532254). The others keep 15.
+    # Windows keeps 30 minutes while TAN-977 measures the uncached job; the
+    # limit comes down to a margin over the measured time. The others keep 15.
     timeout-minutes: ${{ matrix.os == 'windows-latest' && 30 || 15 }}
     strategy:
       fail-fast: false
@@ -186,10 +183,11 @@ jobs:
           # TAN-357: the em-dash gate diffs HEAD^1..HEAD of the merge commit.
           fetch-depth: 2
 
-      - name: Set up the Rust toolchain and cache
+      - name: Set up the Rust toolchain
         id: setup
         uses: ./.github/actions/rust-setup
         with:
+          cache: "false"
           enabled: ${{ needs.changes.outputs.code }}
           key: test
 
@@ -232,21 +230,11 @@ jobs:
         # TAN-455: Scripts/dev.sh is the documented way to run the board from
         # source; the suite drives it against a scratch root and proves it
         # leaves the real home and the committed fixture alone. It builds the
-        # binary, so it rides the cargo cache restored above.
+        # binary, reusing the `cargo test` build above in the same job.
         if: needs.changes.outputs.code != 'false' && runner.os != 'Windows'
         working-directory: ${{ github.workspace }}
         run: bash Scripts/test_dev.sh
 
-      - name: Save the cache (main pushes only)
-        if: github.event_name == 'push' && steps.setup.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-            rust/target
-          key: ${{ steps.setup.outputs.cache-primary-key }}
 
   contention:
     name: contention (windows-latest)
@@ -259,10 +247,11 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Set up the Rust toolchain and cache
+      - name: Set up the Rust toolchain
         id: setup
         uses: ./.github/actions/rust-setup
         with:
+          cache: "false"
           enabled: ${{ needs.changes.outputs.code }}
           key: contention
 
@@ -307,16 +296,6 @@ jobs:
             }
           }
 
-      - name: Save the cache (main pushes only)
-        if: github.event_name == 'push' && steps.setup.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-            rust/target
-          key: ${{ steps.setup.outputs.cache-primary-key }}
 
   e2e:
     name: e2e
@@ -329,10 +308,11 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Set up the Rust toolchain and cache
+      - name: Set up the Rust toolchain
         id: setup
         uses: ./.github/actions/rust-setup
         with:
+          cache: "false"
           enabled: ${{ needs.changes.outputs.e2e }}
           key: e2e
 
@@ -370,13 +350,3 @@ jobs:
             e2e/test-results/
           retention-days: 14
 
-      - name: Save the cache (main pushes only)
-        if: github.event_name == 'push' && steps.setup.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-            rust/target
-          key: ${{ steps.setup.outputs.cache-primary-key }}
