@@ -690,5 +690,8 @@ fn every_workflow_file_is_valid_yaml() {
         }
         checked += 1;
     }
-    assert!(checked >= 3, "the workflow folder still holds workflows ({checked} parsed)");
+    assert!(
+        checked >= 3,
+        "the workflow folder still holds workflows ({checked} parsed)"
+    );
 }
