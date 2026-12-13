@@ -30,7 +30,8 @@ jobs:
         if: ${{ !(steps.metadata.outputs.update-type == 'version-update:semver-patch' || steps.metadata.outputs.update-type == 'version-update:semver-minor') }}
         env:
           UPDATE_TYPE: ${{ steps.metadata.outputs.update-type }}
-        run: echo "Not auto-merged: the update type is '${UPDATE_TYPE:-unknown}', and only semver-patch and semver-minor merge themselves. A major or unknown update is a human's call." >> "$GITHUB_STEP_SUMMARY"
+        run: |
+          echo "Not auto-merged: the update type is '${UPDATE_TYPE:-unknown}', and only semver-patch and semver-minor merge themselves. A major or unknown update is a human's call." >> "$GITHUB_STEP_SUMMARY"
 
       - name: Mint the App token
         if: ${{ steps.metadata.outputs.update-type == 'version-update:semver-patch' || steps.metadata.outputs.update-type == 'version-update:semver-minor' }}

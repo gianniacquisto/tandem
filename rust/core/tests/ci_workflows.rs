@@ -667,3 +667,28 @@ fn the_dependabot_auto_merge_never_checks_out_with_credentials() {
         }
     }
 }
+
+/// A workflow that is not valid YAML is a "workflow file issue" on GitHub: it
+/// runs on every push with no jobs and never fires on its own trigger. A plain
+/// scalar holding a colon and a space did exactly that to
+/// `dependabot-auto-merge.yml` (TAN-980), so every workflow is parsed for real.
+#[test]
+fn every_workflow_file_is_valid_yaml() {
+    let mut checked = 0;
+    let entries = std::fs::read_dir(workflows()).expect("the workflow folder reads");
+    for entry in entries {
+        let path = entry.expect("the folder entry reads").path();
+        if !matches!(
+            path.extension().and_then(|extension| extension.to_str()),
+            Some("yml" | "yaml")
+        ) {
+            continue;
+        }
+        let text = std::fs::read_to_string(&path).expect("the workflow reads");
+        if let Err(error) = yaml_rust::YamlLoader::load_from_str(&text) {
+            panic!("{}: not valid YAML: {error}", path.display());
+        }
+        checked += 1;
+    }
+    assert!(checked >= 3, "the workflow folder still holds workflows ({checked} parsed)");
+}
