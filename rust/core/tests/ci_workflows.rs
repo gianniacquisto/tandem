@@ -521,12 +521,26 @@ fn a_missing_or_deleted_filter_script_never_answers_false() {
 /// every `uses:` names a 40-hex commit SHA, with the version in a comment.
 #[test]
 fn every_action_is_pinned_to_a_commit_sha() {
-    let setup = repo_root().join(".github/actions/rust-setup/action.yml");
-    let files = [
-        workflows().join("rust.yml"),
-        workflows().join("release.yml"),
-        setup,
-    ];
+    let mut files: Vec<PathBuf> = Vec::new();
+    for entry in std::fs::read_dir(workflows()).expect("workflows dir reads") {
+        let path = entry.unwrap().path();
+        if matches!(
+            path.extension().and_then(|e| e.to_str()),
+            Some("yml" | "yaml")
+        ) {
+            files.push(path);
+        }
+    }
+    for entry in std::fs::read_dir(repo_root().join(".github/actions")).expect("actions dir reads")
+    {
+        let dir = entry.unwrap().path();
+        for name in ["action.yml", "action.yaml"] {
+            if dir.join(name).is_file() {
+                files.push(dir.join(name));
+            }
+        }
+    }
+    assert!(files.len() >= 4, "the sweep found only {files:?}");
     for path in files {
         let file = path.file_name().unwrap().to_string_lossy().into_owned();
         let text = std::fs::read_to_string(&path).expect("workflow reads");
@@ -578,4 +592,69 @@ fn the_publish_step_never_deletes_a_release_and_the_audit_runs() {
         rust.contains("cargo-deny-action"),
         "rust.yml runs cargo deny"
     );
+}
+
+fn auto_merge() -> String {
+    std::fs::read_to_string(workflows().join("dependabot-auto-merge.yml"))
+        .expect("dependabot-auto-merge.yml")
+        .replace("\r\n", "\n")
+}
+
+/// TAN-980: the auto-merge workflow runs on `pull_request` (never the base
+/// context of `pull_request_target`) with a read-only token, for Dependabot only.
+#[test]
+fn the_dependabot_auto_merge_uses_pull_request_and_least_privilege() {
+    let text = auto_merge();
+    assert!(
+        text.contains("\n  pull_request:"),
+        "trigger is pull_request"
+    );
+    assert!(
+        !text.contains("pull_request_target"),
+        "never pull_request_target"
+    );
+    assert!(
+        text.contains("\npermissions:\n  contents: read\n"),
+        "top-level permissions are contents: read"
+    );
+    assert!(
+        text.contains("github.event.pull_request.user.login == 'dependabot[bot]'"),
+        "the job is gated on dependabot[bot]"
+    );
+    assert!(
+        text.contains("github.event.pull_request.base.ref == 'main'"),
+        "the job is gated on the main base"
+    );
+}
+
+/// TAN-980: a group carrying a semver-major stays for a human, and the merge
+/// is a merge commit, never squash or rebase.
+#[test]
+fn the_dependabot_auto_merge_skips_semver_major_and_merges_with_a_merge_commit() {
+    let text = auto_merge();
+    assert!(
+        text.contains("!= 'version-update:semver-major'"),
+        "a semver-major group is skipped"
+    );
+    assert!(
+        text.contains("gh pr merge --auto --merge"),
+        "merges with a merge commit"
+    );
+    assert!(!text.contains("--squash") && !text.contains("--rebase"));
+}
+
+/// TAN-980: the App token never meets PR code, so any checkout drops credentials.
+#[test]
+fn the_dependabot_auto_merge_never_checks_out_with_credentials() {
+    let text = auto_merge();
+    let lines: Vec<&str> = text.lines().collect();
+    for (i, line) in lines.iter().enumerate() {
+        if line.contains("actions/checkout") {
+            let window = lines[i..lines.len().min(i + 8)].join("\n");
+            assert!(
+                window.contains("persist-credentials: false"),
+                "a checkout keeps credentials"
+            );
+        }
+    }
 }
