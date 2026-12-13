@@ -974,4 +974,87 @@ test.describe('Tandem serve browser suite', () => {
       await srv.stop();
     }
   });
+
+  test('23. notes tabs are one width, the close buttons line up, a long name is cut and carousels on hover, and many tabs scroll', async ({ page }, testInfo) => {
+    const srv = await startServer();
+    try {
+      const longName = 'A very long note title that cannot fit in one hundred and sixty pixels';
+      const names = ['A', 'Medium note title', longName];
+      for (const n of names) srv.cli(['note', 'create', '--path', `${n}.md`]);
+      srv.cli(['note', 'create', '--path', 'docs/A.md']);
+      for (const p of ['A.md', 'Medium note title.md', `${longName}.md`, 'docs/A.md']) {
+        await page.goto(`${srv.baseURL}/notes?path=${encodeURIComponent(p)}`);
+        await expect(page.locator('[data-live]')).toBeVisible();
+      }
+
+      const items = page.locator('.note-tabs__item');
+      await expect(items).toHaveCount(4);
+      const geometry = () => items.evaluateAll((els) => els.map((el) => {
+        const box = el.getBoundingClientRect();
+        const close = el.querySelector('.note-tabs__close').getBoundingClientRect();
+        return { width: box.width, closeFromRight: box.right - close.right, closeLeft: close.left, closeRight: close.right };
+      }));
+      const before = await geometry();
+      for (const g of before) {
+        expect(g.width).toBe(160);
+        expect(g.closeFromRight).toBe(before[0].closeFromRight);
+      }
+
+      // The long tab: full path in the tooltip, name cut, close button inside the item.
+      const longItem = items.filter({ has: page.locator(`[title="${longName}.md"]`) });
+      await expect(longItem.locator('.note-tabs__tab')).toHaveAttribute('title', `${longName}.md`);
+      const cut = await longItem.locator('.note-tabs__name').evaluate((el) => el.scrollWidth > el.clientWidth);
+      expect(cut).toBe(true);
+      const inside = await longItem.evaluate((el) => {
+        const box = el.getBoundingClientRect();
+        const close = el.querySelector('.note-tabs__close').getBoundingClientRect();
+        return close.left >= box.left && close.right <= box.right;
+      });
+      expect(inside).toBe(true);
+
+      // Hover carousels the name text with motion allowed, and does not when reduced.
+      const textLeft = () => longItem.locator('.note-tabs__name-text').evaluate((el) => el.getBoundingClientRect().left);
+      await page.emulateMedia({ reducedMotion: 'no-preference' });
+      await page.mouse.move(0, 0);
+      const rest = await textLeft();
+      await longItem.hover();
+      await expect.poll(textLeft, { timeout: 5000 }).toBeLessThan(rest - 5);
+      const closeHover = await longItem.locator('.note-tabs__close').evaluate((el) => el.getBoundingClientRect().left);
+      expect(closeHover).toBe(before[2].closeLeft);
+      await page.mouse.move(0, 0);
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      const reducedRest = await textLeft();
+      await longItem.hover();
+      await page.waitForTimeout(1200);
+      expect(await textLeft()).toBe(reducedRest);
+      await page.mouse.move(0, 0);
+
+      // Close the first tab through its close button: the next close lands in its slot.
+      const slot = before[0].closeLeft;
+      await items.first().locator('.note-tabs__close').click();
+      await expect(items).toHaveCount(3);
+      const afterClose = await items.first().locator('.note-tabs__close').evaluate((el) => el.getBoundingClientRect().left);
+      expect(afterClose).toBe(slot);
+
+      // Many tabs: the strip scrolls and the tabs stay 160px.
+      for (let i = 0; i < 12; i++) {
+        const name = `Overflow note number ${i}`;
+        srv.cli(['note', 'create', '--path', `${name}.md`]);
+        await page.goto(`${srv.baseURL}/notes?path=${encodeURIComponent(name + '.md')}`);
+        await expect(page.locator('[data-live]')).toBeVisible();
+      }
+      expect(await items.count()).toBeGreaterThan(10);
+      const widths = await items.evaluateAll((els) => els.map((el) => el.getBoundingClientRect().width));
+      expect(new Set(widths)).toEqual(new Set([160]));
+      const scrolls = await page.locator('.note-tabs__list').evaluate((el) => el.scrollWidth > el.clientWidth);
+      expect(scrolls).toBe(true);
+
+      await testInfo.attach('end-state', {
+        body: await page.screenshot({ fullPage: true }),
+        contentType: 'image/png',
+      });
+    } finally {
+      await srv.stop();
+    }
+  });
 });

@@ -4300,13 +4300,17 @@ a.menu__option {
   display: flex;
   flex: none;
   align-items: center;
-  max-width: 220px;
+  /* The one size of this component: every tab is the same width, so the
+   * close buttons line up and many tabs close in a row without re-aiming. */
+  width: 160px;
+  box-sizing: border-box;
   border-right: var(--hairline) solid var(--sand);
 }
 
 .note-tabs__tab {
   display: flex;
   align-items: baseline;
+  flex: 1;
   gap: var(--space-chip);
   min-width: 0;
   padding: 0 4px 0 var(--space-label);
@@ -4318,14 +4322,52 @@ a.menu__option {
 }
 
 .note-tabs__name {
+  flex: 0 0 auto;
+  max-width: 100%;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
+/* The text inside the clipping box: on hover it slides by exactly the hidden
+ * part (left: 100% with translateX(-100%) is container minus text width). */
+.note-tabs__name-text {
+  display: inline-block;
+  min-width: 100%;
+  position: relative;
+}
+
+/* The folder takes only what the name leaves and is cut first. */
 .note-tabs__folder {
-  flex: none;
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   color: var(--shadow);
   font-size: 11.5px;
+}
+
+@keyframes tabs-carousel {
+  from {
+    left: 0;
+    transform: translateX(0);
+  }
+  to {
+    left: 100%;
+    transform: translateX(-100%);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .note-tabs__item:hover .note-tabs__name,
+  .note-tabs__item:focus-within .note-tabs__name {
+    text-overflow: clip;
+  }
+
+  .note-tabs__item:hover .note-tabs__name-text,
+  .note-tabs__item:focus-within .note-tabs__name-text {
+    animation: tabs-carousel 4s linear 0.3s infinite alternate;
+  }
 }
 
 .note-tabs__item:hover {
