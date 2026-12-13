@@ -695,3 +695,81 @@ fn every_workflow_file_is_valid_yaml() {
         "the workflow folder still holds workflows ({checked} parsed)"
     );
 }
+
+/// TAN-982: the patch release cuts only from a green cargo Dependabot merge,
+/// from the latest tag rather than main's head, runs the full gates, pushes
+/// with the App token and merges the tag back with an empty-diff PR.
+#[test]
+fn the_patch_release_gates_on_green_cargo_dependabot_merges() {
+    let text = std::fs::read_to_string(workflows().join("patch-release.yml"))
+        .expect("patch-release.yml")
+        .replace("\r\n", "\n");
+    for (needle, why) in [
+        (
+            "\n  workflow_run:\n    workflows: [Rust]\n",
+            "triggers on the rust.yml run",
+        ),
+        ("types: [completed]", "only a completed run"),
+        ("branches: [main]", "only runs on main"),
+        ("RUN_CONCLUSION\" = success", "only a green run"),
+        (
+            "RUN_EVENT\" = push",
+            "only a push, never a pull request run",
+        ),
+        ("dependabot/cargo/*", "only cargo updates"),
+        ("'dependabot[bot]'", "only Dependabot's own PR"),
+        (
+            "cherry-pick -x -m 1",
+            "the merge is cherry-picked with its trailer",
+        ),
+        ("refs/tags/$PREV", "the branch is cut from the latest tag"),
+        (
+            "uses: ./.github/workflows/rust.yml",
+            "the full gates run before the tag",
+        ),
+        ("needs: [plan, gates]", "the tag waits for the gates"),
+        (
+            "actions/create-github-app-token",
+            "pushes use the App token",
+        ),
+        (
+            "merge -s ours --no-edit",
+            "the merge-back keeps main's tree",
+        ),
+        (
+            "gh pr merge --auto --merge",
+            "the merge-back PR merges itself",
+        ),
+        (
+            "\npermissions:\n  contents: read\n",
+            "top-level permissions are read-only",
+        ),
+        (
+            "group: patch-release\n  cancel-in-progress: false",
+            "two merges cannot count the same tag",
+        ),
+        ("workflow_dispatch:", "a manual dry run exists"),
+        ("dry_run", "the dry run pushes nothing"),
+    ] {
+        assert!(
+            text.contains(needle),
+            "patch-release.yml: {why} (missing {needle:?})"
+        );
+    }
+    assert!(!text.contains("--force"), "no force push");
+    assert!(
+        !text.contains("pull_request"),
+        "the workflow never runs on a pull request, so it never meets PR code"
+    );
+    let rust = std::fs::read_to_string(workflows().join("rust.yml"))
+        .expect("rust.yml")
+        .replace("\r\n", "\n");
+    assert!(
+        rust.contains("  workflow_call:\n    inputs:\n      ref:"),
+        "rust.yml can be called on a ref"
+    );
+    assert!(
+        rust.contains("inputs.ref != '' && 'true'"),
+        "a call forces every gate, so the changes filter cannot skip one"
+    );
+}
