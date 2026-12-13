@@ -633,8 +633,17 @@ fn the_dependabot_auto_merge_uses_pull_request_and_least_privilege() {
 fn the_dependabot_auto_merge_skips_semver_major_and_merges_with_a_merge_commit() {
     let text = auto_merge();
     assert!(
-        text.contains("!= 'version-update:semver-major'"),
-        "a semver-major group is skipped"
+        text.contains("update-type == 'version-update:semver-patch'")
+            && text.contains("update-type == 'version-update:semver-minor'"),
+        "the merge runs only for an allow-listed patch or minor"
+    );
+    assert!(
+        !text.contains("!= 'version-update:semver-major'"),
+        "no deny-list on major, which fails open on an empty update type"
+    );
+    assert!(
+        text.contains("Not auto-merged"),
+        "a skipped update leaves a step-summary line"
     );
     assert!(
         text.contains("gh pr merge --auto --merge"),
