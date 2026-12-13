@@ -14,6 +14,12 @@
 # verb left the CLI (ADR 0045), so the script writes nothing anywhere else.
 # Retrofiling a release is the same call: Scripts/release-notes.sh v0.25.0.
 #
+# A patch tag (TAN-982) is a cherry-pick of a Dependabot merge, cut from the
+# previous tag and merged back into `main` with `-s ours`. Its notes list only
+# the PR merges its `(cherry picked from commit <sha>)` trailers name. The next
+# minor's notes list every PR merged on `main` since the last minor or major,
+# less the merge-back PRs and the PRs a patch in the range already listed.
+#
 # Classification is mechanical, first match wins: the PR's labels, then the
 # words of its title. A title whose words say nothing falls back to the merge
 # subject's branch area — the last segment of `board/<area>`, the slug the
@@ -45,8 +51,28 @@ fi
 
 version=${new#v}
 
-# The previous release tag: the nearest tag behind the new one.
+# A patch tag (TAN-982) sits on a cherry-pick of a Dependabot merge, cut from
+# the previous tag by the patch-release workflow, so its own commit carries the
+# `(cherry picked from commit <sha>)` trailer `git cherry-pick -x` writes. The
+# trailer's sha names the PR merge on `main` that the patch carries.
+picked_marker='(cherry picked from commit '
+is_patch_tag() {
+  git log -1 --format=%B "$1" | grep -qF -- "$picked_marker"
+}
+# The shas named by the trailers of the commits in a range.
+picked_shas() {
+  git log "$@" --no-merges --format=%B \
+    | sed -n 's/^(cherry picked from commit \([0-9a-f]\{40\}\))$/\1/p'
+}
+
+# The previous release tag: the nearest tag behind the new one. A patch tag is
+# never the previous one of a patch or a minor, because the merge-back brings
+# it behind `main`'s head while its change is already on `main`: the walk steps
+# over it, so a minor's range still starts at the last minor or major.
 prev=$(git describe --tags --abbrev=0 "$new^" 2>/dev/null || true)
+while [ -n "$prev" ] && ! is_patch_tag "$new" && is_patch_tag "$prev"; do
+  prev=$(git describe --tags --abbrev=0 "$prev^" 2>/dev/null || true)
+done
 if [ -z "$prev" ]; then
   echo "release-notes.sh: no tag precedes $new" >&2
   exit 1
@@ -112,7 +138,27 @@ classify() {
 # --first-parent keeps the union merges a PR branch carries when the
 # integration branch moves under it ("Merge dev into board/…") out of the
 # list, and the tip resolution above keeps the release merge itself out.
-subjects=$(git log "$prevTip..$newTip" --first-parent --merges --format='%s')
+if is_patch_tag "$new"; then
+  # A patch lists the PR merges its trailers name, and nothing else.
+  subjects=""
+  for picked in $(picked_shas "$prev..$new" --first-parent); do
+    subjects="$subjects$(git log -1 --format=%s "$picked")
+"
+  done
+else
+  # A minor or major lists every PR merged on the trunk since the last minor or
+  # major, less two kinds: the merge-back PRs that carry a patch tag's ancestry
+  # (head `merge-back/v*`), and the PRs a patch in the range already listed.
+  patched=$(picked_shas "$prevTip..$newTip")
+  subjects=$(git log "$prevTip..$newTip" --first-parent --merges --format='%H %s' \
+    | while IFS= read -r line; do
+        merge=${line%% *}
+        subject=${line#* }
+        if printf '%s\n' "$subject" | grep -qF '/merge-back/v'; then continue; fi
+        if printf '%s\n' "$patched" | grep -qxF "$merge"; then continue; fi
+        printf '%s\n' "$subject"
+      done)
+fi
 
 if [ -z "$subjects" ]; then
   printf '%s\n' "$lead"

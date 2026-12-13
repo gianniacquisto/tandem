@@ -1,0 +1,251 @@
+//! TAN-982: the scripts behind the automatic patch release, run against scratch
+//! git repositories. `next-patch.sh` counts the next tag from the highest
+//! semver tag, `release-notes.sh` reads a patch tag's cherry-pick trailers, and
+//! `lock-bumps.sh` names the crates a lock change bumped.
+
+// The scripts run on the Linux runner; the Windows `test` leg has no POSIX `sh`
+// with these paths, so the whole file is Unix-only.
+#![cfg(unix)]
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+fn script(name: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../Scripts")
+        .join(name)
+        .canonicalize()
+        .expect("the script exists")
+}
+
+fn scratch(label: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!(
+        "tandem-patch-release-{label}-{}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+fn git(dir: &Path, args: &[&str]) -> String {
+    let out = Command::new("git")
+        .current_dir(dir)
+        .args(["-c", "user.name=t", "-c", "user.email=t@example.com"])
+        .args(["-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false"])
+        .args(args)
+        .output()
+        .expect("git runs");
+    assert!(
+        out.status.success(),
+        "git {args:?}: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    String::from_utf8(out.stdout).unwrap().trim().to_string()
+}
+
+fn repo(label: &str) -> PathBuf {
+    let dir = scratch(label);
+    git(&dir, &["init", "-q", "-b", "main"]);
+    git(&dir, &["commit", "-q", "--allow-empty", "-m", "start"]);
+    dir
+}
+
+struct Run {
+    ok: bool,
+    code: i32,
+    stdout: String,
+    stderr: String,
+}
+
+fn sh(dir: &Path, name: &str, args: &[&str]) -> Run {
+    let out = Command::new("sh")
+        .current_dir(dir)
+        .arg(script(name))
+        .args(args)
+        // No `gh` in a scratch repo: the notes fall back to the branch name.
+        .env("RELEASE_NOTES_GH", "no-such-gh")
+        .output()
+        .expect("the script runs");
+    Run {
+        ok: out.status.success(),
+        code: out.status.code().unwrap_or(-1),
+        stdout: String::from_utf8(out.stdout).unwrap(),
+        stderr: String::from_utf8(out.stderr).unwrap(),
+    }
+}
+
+/// A PR merge on `main`: a branch with one file, merged with a merge commit
+/// whose subject is GitHub's, so the notes read the PR number from it.
+fn merge_pr(dir: &Path, number: u32, branch: &str, file: &str) -> String {
+    git(dir, &["switch", "-q", "-c", branch, "main"]);
+    std::fs::write(dir.join(file), file).unwrap();
+    git(dir, &["add", "-A"]);
+    git(dir, &["commit", "-q", "-m", &format!("work for #{number}")]);
+    git(dir, &["switch", "-q", "main"]);
+    git(
+        dir,
+        &[
+            "merge",
+            "-q",
+            "--no-ff",
+            "-m",
+            &format!("Merge pull request #{number} from o/{branch}"),
+            branch,
+        ],
+    );
+    git(dir, &["rev-parse", "HEAD"])
+}
+
+#[test]
+fn next_patch_bumps_the_highest_semver_tag() {
+    let dir = repo("semver");
+    for tag in [
+        "v2.9.1",
+        "v3.0.0",
+        "v3.2.0",
+        "v3.10.0",
+        "v3.10.0-rc1",
+        "nightly",
+    ] {
+        git(&dir, &["tag", tag]);
+    }
+    let run = sh(&dir, "next-patch.sh", &[]);
+    assert!(run.ok, "{}", run.stderr);
+    assert_eq!(run.stdout.trim(), "v3.10.0 v3.10.1");
+}
+
+#[test]
+fn next_patch_refuses_an_existing_tag() {
+    let dir = repo("exists");
+    git(&dir, &["tag", "v1.0.0"]);
+    // Another run pushed v1.0.1 to origin after this checkout fetched its tags.
+    let origin = scratch("exists-origin");
+    git(&origin, &["init", "-q", "--bare", "-b", "main"]);
+    git(&dir, &["remote", "add", "origin", origin.to_str().unwrap()]);
+    git(&dir, &["push", "-q", "origin", "main", "v1.0.0"]);
+    git(&dir, &["tag", "v1.0.1"]);
+    git(&dir, &["push", "-q", "origin", "v1.0.1"]);
+    git(&dir, &["tag", "-d", "v1.0.1"]);
+    let run = sh(&dir, "next-patch.sh", &[]);
+    assert_eq!(run.code, 1, "{}", run.stderr);
+    assert!(
+        run.stderr.contains("v1.0.1 already exists"),
+        "{}",
+        run.stderr
+    );
+}
+
+#[test]
+fn next_patch_refuses_a_change_already_in_a_tag() {
+    let dir = repo("rerun");
+    git(&dir, &["tag", "v1.0.0"]);
+    let merge = merge_pr(&dir, 2, "dependabot/cargo/dep", "dep.txt");
+    let fresh = sh(&dir, "next-patch.sh", &[&merge]);
+    assert!(fresh.ok, "{}", fresh.stderr);
+    assert_eq!(fresh.stdout.trim(), "v1.0.0 v1.0.1");
+
+    git(&dir, &["switch", "-q", "-c", "release/v1.0.1", "v1.0.0"]);
+    git(&dir, &["cherry-pick", "-x", "-m", "1", &merge]);
+    git(&dir, &["tag", "v1.0.1"]);
+    git(&dir, &["switch", "-q", "main"]);
+
+    let again = sh(&dir, "next-patch.sh", &[&merge]);
+    assert_eq!(again.code, 3, "{}", again.stderr);
+    assert!(
+        again.stderr.contains("already in a tag"),
+        "{}",
+        again.stderr
+    );
+}
+
+/// The history both notes tests read: v1.0.0, then feature PR A (#1) and
+/// Dependabot PR D (#2) on `main`; v1.0.1 is D cherry-picked onto v1.0.0 and
+/// merged back with `-s ours` through PR #3.
+fn patched_history(label: &str) -> PathBuf {
+    let dir = repo(label);
+    git(&dir, &["tag", "v1.0.0"]);
+    merge_pr(&dir, 1, "board/feature-a", "a.txt");
+    let d = merge_pr(&dir, 2, "dependabot/cargo/dep", "dep.txt");
+
+    git(&dir, &["switch", "-q", "-c", "release/v1.0.1", "v1.0.0"]);
+    git(&dir, &["cherry-pick", "-x", "-m", "1", &d]);
+    git(&dir, &["tag", "v1.0.1"]);
+
+    git(&dir, &["switch", "-q", "-c", "merge-back/v1.0.1", "main"]);
+    git(&dir, &["merge", "-q", "-s", "ours", "--no-edit", "v1.0.1"]);
+    git(&dir, &["switch", "-q", "main"]);
+    git(
+        &dir,
+        &[
+            "merge",
+            "-q",
+            "--no-ff",
+            "-m",
+            "Merge pull request #3 from o/merge-back/v1.0.1",
+            "merge-back/v1.0.1",
+        ],
+    );
+    dir
+}
+
+fn bullets(notes: &str) -> Vec<String> {
+    notes
+        .lines()
+        .filter(|line| line.starts_with("- #"))
+        .map(|line| line.split_whitespace().nth(1).unwrap().to_string())
+        .collect()
+}
+
+#[test]
+fn release_notes_for_a_patch_list_only_its_dependabot_pr() {
+    let dir = patched_history("notes-patch");
+    let run = sh(&dir, "release-notes.sh", &["v1.0.1"]);
+    assert!(run.ok, "{}", run.stderr);
+    assert_eq!(bullets(&run.stdout), ["#2"], "{}", run.stdout);
+}
+
+#[test]
+fn release_notes_for_the_next_minor_list_main_since_the_last_minor() {
+    let dir = patched_history("notes-minor");
+    merge_pr(&dir, 4, "board/feature-b", "b.txt");
+    git(&dir, &["tag", "v1.1.0"]);
+    let run = sh(&dir, "release-notes.sh", &["v1.1.0"]);
+    assert!(run.ok, "{}", run.stderr);
+    let mut listed = bullets(&run.stdout);
+    listed.sort();
+    assert_eq!(
+        listed,
+        ["#1", "#4"],
+        "A and B, neither the patched D nor the merge-back PR:\n{}",
+        run.stdout
+    );
+}
+
+#[test]
+fn lock_bumps_names_each_crate_whose_version_moved() {
+    let dir = scratch("lock");
+    let lock = |body: &str| {
+        let mut text = String::from("version = 4\n\n");
+        text.push_str(body);
+        text
+    };
+    let old = lock(
+        "[[package]]\nname = \"sha2\"\nversion = \"0.11.1\"\nchecksum = \"x\"\n\n\
+         [[package]]\nname = \"serde\"\nversion = \"1.0.1\"\n\n\
+         [[package]]\nname = \"syn\"\nversion = \"1.0.0\"\n\n\
+         [[package]]\nname = \"syn\"\nversion = \"2.0.0\"\n",
+    );
+    let new = lock(
+        "[[package]]\nname = \"sha2\"\nversion = \"0.11.3\"\nchecksum = \"y\"\n\n\
+         [[package]]\nname = \"serde\"\nversion = \"1.0.1\"\n\n\
+         [[package]]\nname = \"syn\"\nversion = \"1.0.0\"\n\n\
+         [[package]]\nname = \"syn\"\nversion = \"2.0.1\"\n\n\
+         [[package]]\nname = \"fresh\"\nversion = \"0.1.0\"\n",
+    );
+    std::fs::write(dir.join("old.lock"), old).unwrap();
+    std::fs::write(dir.join("new.lock"), new).unwrap();
+    let run = sh(&dir, "lock-bumps.sh", &["old.lock", "new.lock"]);
+    assert!(run.ok, "{}", run.stderr);
+    assert_eq!(run.stdout.trim(), "sha2 0.11.1 0.11.3");
+}

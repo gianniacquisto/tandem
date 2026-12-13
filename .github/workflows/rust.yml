@@ -55,6 +55,15 @@ on:
   schedule:
     - cron: "17 5 * * 1"
   workflow_dispatch:
+  # `patch-release.yml` runs the same gates on a `release/vX.Y.Z` branch before
+  # it tags (TAN-982). A call checks out `ref`, runs every gate (no filter can
+  # skip one) and the schedule-only audit does not apply.
+  workflow_call:
+    inputs:
+      ref:
+        description: The branch or sha the gates run on.
+        type: string
+        required: true
 
 permissions:
   contents: read
@@ -82,17 +91,22 @@ jobs:
       run:
         working-directory: .
     outputs:
-      code: ${{ steps.filter.outputs.code }}
-      e2e: ${{ steps.filter.outputs.e2e }}
+      code: ${{ inputs.ref != '' && 'true' || steps.filter.outputs.code }}
+      e2e: ${{ inputs.ref != '' && 'true' || steps.filter.outputs.e2e }}
     steps:
       - name: Check out the merge commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ inputs.ref }}
           fetch-depth: 2
           persist-credentials: false
 
       - name: Did the change touch what the gates read?
         id: filter
+        # A call (TAN-982) runs every gate: the branch is a release cut, and its
+        # one commit would read as a lockfile-only change to a filter built for
+        # pull requests.
+        if: inputs.ref == ''
         run: |
           echo "code=$(bash Scripts/changed-paths.sh Resources/ LICENSE)" >> "$GITHUB_OUTPUT"
           echo "e2e=$(bash Scripts/changed-paths.sh Resources/ LICENSE docs/ examples/ Fixtures/ README.md CONTRIBUTING.md GLOSSARY.md DESIGN.md CLA.md NOTICE.txt AGENTS.md)" >> "$GITHUB_OUTPUT"
@@ -105,6 +119,7 @@ jobs:
       - name: Check out the source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ inputs.ref }}
           persist-credentials: false
 
       - name: "Gate: cargo deny check (advisories, licences, bans, sources)"
@@ -122,6 +137,7 @@ jobs:
       - name: Check out the source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ inputs.ref }}
           persist-credentials: false
 
       - name: Set up the Rust toolchain
@@ -149,6 +165,7 @@ jobs:
       - name: Check out the source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ inputs.ref }}
           persist-credentials: false
 
       - name: Set up the Rust toolchain
@@ -179,6 +196,7 @@ jobs:
       - name: Check out the source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ inputs.ref }}
           persist-credentials: false
           # TAN-357: the em-dash gate diffs HEAD^1..HEAD of the merge commit.
           fetch-depth: 2
@@ -245,6 +263,7 @@ jobs:
       - name: Check out the source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ inputs.ref }}
           persist-credentials: false
 
       - name: Set up the Rust toolchain
@@ -306,6 +325,7 @@ jobs:
       - name: Check out the source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ inputs.ref }}
           persist-credentials: false
 
       - name: Set up the Rust toolchain
