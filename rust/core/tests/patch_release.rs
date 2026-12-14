@@ -1,7 +1,8 @@
 //! TAN-982: the scripts behind the automatic patch release, run against scratch
 //! git repositories. `next-patch.sh` counts the next tag from the highest
 //! semver tag, `release-notes.sh` reads a patch tag's cherry-pick trailers, and
-//! `lock-bumps.sh` names the crates a lock change bumped.
+//! `lock-bumps.sh` names the crates a lock change bumped, and `pin-check.sh`
+//! says whether the plugin pin moves to a release (TAN-983).
 
 // The scripts run on the Linux runner; the Windows `test` leg has no POSIX `sh`
 // with these paths, so the whole file is Unix-only.
@@ -248,4 +249,65 @@ fn lock_bumps_names_each_crate_whose_version_moved() {
     let run = sh(&dir, "lock-bumps.sh", &["old.lock", "new.lock"]);
     assert!(run.ok, "{}", run.stderr);
     assert_eq!(run.stdout.trim(), "sha2 0.11.1 0.11.3");
+}
+
+/// A scratch repo whose marketplace manifest pins `reference` (TAN-983).
+fn pinned(label: &str, reference: &str) -> PathBuf {
+    let dir = repo(label);
+    std::fs::create_dir_all(dir.join(".claude-plugin")).unwrap();
+    std::fs::write(
+        dir.join(".claude-plugin/marketplace.json"),
+        format!("{{\n  \"source\": {{\n    \"ref\": \"{reference}\"\n  }}\n}}\n"),
+    )
+    .unwrap();
+    dir
+}
+
+#[test]
+fn pin_check_never_moves_the_pin_backwards() {
+    // A patch v3.2.1 released after a manual v3.3.0: the highest tag wins.
+    for (label, pin, released) in [
+        ("older-patch", "v3.3.0", "3.2.1"),
+        ("older-minor", "v3.10.0", "3.9.0"),
+    ] {
+        let dir = pinned(label, pin);
+        let run = sh(&dir, "pin-check.sh", &[released]);
+        assert!(run.ok, "{}", run.stderr);
+        assert!(
+            run.stdout.contains("lower than") && run.stdout.contains(pin),
+            "{released} after {pin}: {:?}",
+            run.stdout
+        );
+    }
+}
+
+#[test]
+fn pin_check_skips_a_pin_that_already_names_the_tag() {
+    let dir = pinned("same", "v3.3.0");
+    let run = sh(&dir, "pin-check.sh", &["3.3.0"]);
+    assert!(run.ok, "{}", run.stderr);
+    assert!(run.stdout.contains("already names"), "{:?}", run.stdout);
+}
+
+#[test]
+fn pin_check_says_nothing_when_the_pin_should_move() {
+    for (label, pin, released) in [
+        ("newer-patch", "v3.3.0", "3.3.1"),
+        ("newer-by-number", "v3.9.0", "3.10.0"),
+        ("unpinned", "main", "3.0.0"),
+    ] {
+        let dir = pinned(label, pin);
+        let run = sh(&dir, "pin-check.sh", &[released]);
+        assert!(run.ok, "{}", run.stderr);
+        assert_eq!(run.stdout, "", "{released} after {pin}");
+    }
+}
+
+/// An unreadable manifest fails the run: empty output would read as "pin it".
+#[test]
+fn pin_check_fails_when_the_manifest_has_no_ref() {
+    let dir = pinned("no-ref", "v1.0.0");
+    std::fs::write(dir.join(".claude-plugin/marketplace.json"), "{}\n").unwrap();
+    let run = sh(&dir, "pin-check.sh", &["1.0.1"]);
+    assert_eq!(run.code, 1, "{}", run.stdout);
 }

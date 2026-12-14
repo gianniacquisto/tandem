@@ -1,0 +1,99 @@
+name: pin-plugin
+
+# Pin the Claude Code plugin to every published release (TAN-983, ADR 0051).
+#
+# Claude Code reads .claude-plugin/marketplace.json from main and fetches the
+# plugin from the tag it names, so a release is not finished for plugin users
+# until main names its tag. A successful tag run of the Release workflow,
+# manual or automatic, opens a `release/pin-plugin-X.Y.Z` PR that merges itself
+# once the required checks pass.
+#
+# `release: published` would start nothing, because the release is published
+# with GITHUB_TOKEN. This is a separate file from release.yml, which runs PR
+# code, so the App secret never meets a pull request run. The push and the PR
+# use the GitHub App token, not GITHUB_TOKEN: a PR opened with GITHUB_TOKEN
+# gets no required checks.
+#
+# A run that opens no PR leaves one line in its step summary saying why.
+
+on:
+  workflow_run:
+    workflows: [Release]
+    types: [completed]
+
+permissions:
+  contents: read
+
+jobs:
+  pin:
+    name: pin
+    # A tag run is a push whose head branch is the tag name. The full tag shape
+    # is checked in the step below, which an expression cannot do.
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      startsWith(github.event.workflow_run.head_branch, 'v')
+    # Two releases must not open their pin PRs over each other. On the job, not
+    # the workflow: every finished Release run starts this file, and a skipped
+    # PR run must not replace a tag run that is waiting.
+    concurrency:
+      group: pin-plugin
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      TAG: ${{ github.event.workflow_run.head_branch }}
+    steps:
+      - name: Mint the App token
+        id: app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ secrets.RELEASE_APP_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+
+      - name: Check out main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+
+      - name: Is there a pin to move?
+        id: check
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: |
+          skip() { echo "No pin PR for $TAG: $1" >> "$GITHUB_STEP_SUMMARY"; echo "go=false" >> "$GITHUB_OUTPUT"; exit 0; }
+          printf '%s' "$TAG" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$' || skip "it is not a vX.Y.Z release tag."
+          version=${TAG#v}
+          branch="release/pin-plugin-$version"
+          reason=$(sh Scripts/pin-check.sh "$version")
+          [ -z "$reason" ] || skip "$reason"
+          if git ls-remote --exit-code --heads origin "refs/heads/$branch" >/dev/null; then
+            skip "the branch $branch already exists."
+          fi
+          # Any state: a pin PR a human closed stays closed.
+          url=$(gh pr list --head "$branch" --base main --state all --json url --jq '.[0].url // empty')
+          [ -z "$url" ] || skip "a pin PR already exists: $url"
+          echo "go=true" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "branch=$branch" >> "$GITHUB_OUTPUT"
+
+      - name: Open the pin PR and set it to merge itself
+        if: steps.check.outputs.go == 'true'
+        env:
+          APP_TOKEN: ${{ steps.app-token.outputs.token }}
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          VERSION: ${{ steps.check.outputs.version }}
+          BRANCH: ${{ steps.check.outputs.branch }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -q -c "$BRANCH"
+          sh Scripts/pin-plugin.sh "$VERSION"
+          git commit -q -m "Pin the plugin to $TAG" -- .claude-plugin/marketplace.json
+          git push "https://x-access-token:${APP_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "HEAD:refs/heads/$BRANCH"
+          url=$(gh pr create --base main --head "$BRANCH" \
+            --title "Pin the plugin to $TAG" \
+            --body "Moves the Claude Code plugin's ref in .claude-plugin/marketplace.json to the published $TAG release (ADR 0051). Made by Scripts/pin-plugin.sh $VERSION in the pin-plugin workflow (TAN-983).")
+          gh pr merge --auto --merge "$url"
+          echo "Pin PR for $TAG: $url (auto-merges once the required checks pass)." >> "$GITHUB_STEP_SUMMARY"
