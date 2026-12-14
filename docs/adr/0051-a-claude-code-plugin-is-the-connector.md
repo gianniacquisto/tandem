@@ -32,3 +32,7 @@ Decided 2026-11-18 (MCP-9).
 ## Amendment, 2026-11-18: a refresh does not update the plugin
 
 At the v2.5.0 pin, `/plugin marketplace update tandem` moved the marketplace clone to the new `ref` but left the installed plugin on its old commit; `/plugin uninstall tandem@tandem` then `/plugin install tandem@tandem` fetched the tag (DOC-6). The consequence above that a user "runs `/plugin marketplace update tandem`" now reads: refreshes the marketplace and reinstalls the plugin. Whether auto-update moves an installed plugin to a new pin is not yet observed. The plugin README and the startup check's upgrade line say the same.
+
+## Amendment, 2026-12-14: the pin moves by itself
+
+After every published release, manual or automatic, `.github/workflows/pin-plugin.yml` opens a PR that runs `Scripts/pin-plugin.sh X.Y.Z` and merges itself, and it never moves the pin to a lower version (TAN-983). The pin step above is done by hand only when no such PR appears, and the consequence that a release has one more step now means checking that the PR merged. Tag first, pin second still holds.

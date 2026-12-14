@@ -118,3 +118,5 @@ A drain that runs out of usage dies mid-ticket like any interrupted sprint: the 
 ## Release
 
 **A sprint cuts no release.** A release cuts only on the human's explicit words naming the version, and the sprint never prompts for one. When asked, follow the release procedure the repo's `AGENTS.md` names, every step of it, from the landed `main` head.
+
+A patch release the repo cuts automatically, such as one for a Dependabot update, happens outside the sprint and needs nothing from it. A manual minor release tags `main`'s head.
