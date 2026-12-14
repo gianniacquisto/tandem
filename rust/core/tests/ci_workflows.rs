@@ -773,3 +773,70 @@ fn the_patch_release_gates_on_green_cargo_dependabot_merges() {
         "a call forces every gate, so the changes filter cannot skip one"
     );
 }
+
+/// TAN-983: every published release, manual or automatic, is followed by a
+/// self-merging PR that pins the plugin to its tag. It runs off the Release
+/// run, so the App secret never meets a pull request run.
+#[test]
+fn the_pin_plugin_runs_after_a_successful_tag_release_with_the_app_token() {
+    let text = std::fs::read_to_string(workflows().join("pin-plugin.yml"))
+        .expect("pin-plugin.yml")
+        .replace("\r\n", "\n");
+    let release = std::fs::read_to_string(workflows().join("release.yml"))
+        .expect("release.yml")
+        .replace("\r\n", "\n");
+    assert!(
+        release.starts_with("name: Release\n"),
+        "the name the pin waits on"
+    );
+    for (needle, why) in [
+        (
+            "\n  workflow_run:\n    workflows: [Release]\n    types: [completed]\n",
+            "triggers on a completed Release run",
+        ),
+        (
+            "github.event.workflow_run.conclusion == 'success'",
+            "a failed release opens no PR",
+        ),
+        (
+            "github.event.workflow_run.event == 'push'",
+            "a pull request or dispatch run opens no PR",
+        ),
+        (
+            "^v[0-9]+\\.[0-9]+\\.[0-9]+$",
+            "only a release tag is pinned",
+        ),
+        (
+            "actions/create-github-app-token",
+            "writes use the App token",
+        ),
+        ("ref: main", "the pin branch starts at main"),
+        ("persist-credentials: false", "the checkout keeps no token"),
+        ("Scripts/pin-check.sh", "the pin never moves backwards"),
+        (
+            "Scripts/pin-plugin.sh \"$VERSION\"",
+            "the one writer of the ref",
+        ),
+        ("release/pin-plugin-", "the branch name the repo uses"),
+        ("--state all", "a re-run opens no second PR"),
+        ("gh pr merge --auto --merge", "the pin PR merges itself"),
+        (
+            "\npermissions:\n  contents: read\n",
+            "top-level permissions are read-only",
+        ),
+    ] {
+        assert!(
+            text.contains(needle),
+            "pin-plugin.yml: {why} (missing {needle:?})"
+        );
+    }
+    assert!(!text.contains("--force"), "no force push");
+    assert!(
+        !text.contains("\n  pull_request"),
+        "the workflow never runs on a pull request"
+    );
+    assert!(
+        !text.contains("> .claude-plugin") && !text.contains("sed -") && !text.contains("\"ref\":"),
+        "the workflow never edits the manifest itself"
+    );
+}
