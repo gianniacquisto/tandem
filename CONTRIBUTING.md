@@ -160,7 +160,8 @@ as the owner, open `/people` and use Reissue sign-in key on their row.
 ## Releases
 
 Releases are maintainer-cut from a lightweight tag on `main`'s head, per
-[docs/releasing.md](docs/releasing.md). Contributors do not cut releases; land
+[docs/releasing.md](docs/releasing.md), except the patch releases for cargo
+dependency updates, which cut themselves. Contributors do not cut releases; land
 your change on `main` and the maintainer takes it from there.
 
 ## Contributor agreement

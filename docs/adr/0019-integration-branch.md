@@ -49,3 +49,5 @@ Both earlier decisions are reversed, and named as reversed here: the original sp
 The retirement of `dev` follows once a tag has shipped from `main`, with its date recorded here by that ticket. Until then `dev` is history: the tags cut before the flip stay on it, and `Scripts/release-notes.sh` still reads them.
 
 Retired 2026-10-29, the day v0.33.0 shipped from `main`'s head (`b203ccb`): its protection rule was deleted and the branch with it, and the tags cut before the flip sit on it as history, so `Scripts/release-notes.sh` still reads them there.
+
+Amended 2026-12-14: the trunk model stands, with one exception: an automatic patch tag sits off the trunk, on a branch cut from the previous tag, and becomes an ancestor of `main` through a merge-back PR ([releasing](../releasing.md#automatic-patch-releases)).
