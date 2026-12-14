@@ -23,26 +23,26 @@ The installer line is a contract in two places: `README.md` and the release-note
 
 `main` usually holds unreleased work, so an automatic patch never tags `main`'s head. It is cut from the latest release tag and carries one Dependabot cargo update.
 
-**Trigger.** [`dependabot-auto-merge.yml`](../.github/workflows/dependabot-auto-merge.yml) enables auto-merge (a merge commit) on a Dependabot PR to `main` when its update type is semver patch or minor, and the required checks decide whether it merges. Once the `Rust` workflow ([`rust.yml`](../.github/workflows/rust.yml)) succeeds on a push to `main`, [`patch-release.yml`](../.github/workflows/patch-release.yml) looks up the pull request behind the commit, and goes on only when `dependabot[bot]` opened it from a `dependabot/cargo/` branch.
+**Trigger.** [`dependabot-auto-merge.yml`](../.github/workflows/dependabot-auto-merge.yml) enables auto-merge (a merge commit) on a Dependabot PR to `main` when its update type is semver patch or minor, and the required checks decide whether it merges. Once the `Rust` workflow ([`rust.yml`](../.github/workflows/rust.yml)) succeeds on a push to `main`, [`patch-release.yml`](../.github/workflows/patch-release.yml) looks up the pull request behind the commit, and goes on only when `dependabot[bot]` opened it from a `dependabot/cargo/` branch and every update Dependabot lists in its commit is semver patch or minor (`Scripts/patch-check.sh`). That holds whoever merged it: a major cargo PR that a person merges cuts nothing. Runs go one at a time and wait their turn (`queue: max`), so a later push to `main` does not replace a waiting one.
 
 **What it does.**
 
-1. Takes the highest `vX.Y.Z` tag by semver order (`Scripts/next-patch.sh`) and creates `release/vX.Y.Z`, named for the next patch, from it.
+1. Takes the highest `vX.Y.Z` tag by semver order (`Scripts/next-patch.sh`) and creates `release/vX.Y.Z-run<run id>.<attempt>`, named for the next patch and the run, from it.
 2. Cherry-picks that PR's merge commit and nothing else, with `-x` so the release notes can name the source. When the cherry-pick does not apply, it applies the PR's `Cargo.toml` changes and regenerates `rust/Cargo.lock` for the bumped crates only.
-3. Pushes `release/vX.Y.Z` and runs the full `rust.yml` gates on it. The branch is pushed before the gates run, because they check it out from origin.
-4. After green gates, pushes the tag `vX.Y.Z` on the branch head, and the Release workflow publishes it.
+3. Pushes that branch and runs the full `rust.yml` gates on it. The branch is pushed before the gates run, because they check it out from origin.
+4. After green gates, pushes the tag `vX.Y.Z` on the branch head, and the Release workflow publishes it. [`patch-notes.yml`](../.github/workflows/patch-notes.yml) then rewrites that release's notes with `main`'s `Scripts/release-notes.sh`, because the Release run uses the older tree the patch was cut from.
 5. Opens a `Merge vX.Y.Z back into main` PR from `merge-back/vX.Y.Z`, set to auto-merge. It is a `-s ours` merge with an empty diff, so `main`'s tree does not change and the tag becomes an ancestor of `main`.
 6. After the release is published, `pin-plugin.yml` opens a `release/pin-plugin-X.Y.Z` PR that runs `Scripts/pin-plugin.sh X.Y.Z` and merges itself. It does so after every published release, a manual one included, and never moves the pin to a lower version.
 
 **What it does not do.**
 
-- A semver-major or unknown update type is not auto-merged, and the `dependabot-auto-merge` run summary says so. `patch-release.yml` does not read the update type, so a major cargo PR that a person merges still cuts a patch.
+- A semver-major or unknown update type is not auto-merged, and the `dependabot-auto-merge` run summary says so. A person who merges it gets no patch either: it ships with the next minor or major release.
 - A GitHub Actions update, or any merge that is not a Dependabot cargo PR, cuts nothing.
 - A red `rust.yml` run on `main` cuts nothing.
 - A merge that is already in a tag cuts nothing, so running it again is safe after a release.
 - A change that neither cherry-picks nor rebuilds its lock is skipped: no branch, no tag.
 
-Each of these leaves a line in the run summary of `patch-release.yml`, except the major update noted above. Red gates on the release branch show as a failed run instead: nothing is tagged, but `release/vX.Y.Z` stays on origin. Delete it once you have read the failure, because the next patch computes the same name and its push is refused while the old branch is there. A run by hand takes the merge commit, and with `dry_run=true` (the default) it pushes nothing: `gh workflow run patch-release.yml -f sha=<merge-sha> -f dry_run=true`.
+Each of these leaves a line in the run summary of `patch-release.yml`. Red gates on the release branch fail the run and leave a line too: nothing is tagged, and the branch stays on origin. It blocks no later patch, because every run names its own branch, so delete it once you have read the failure. A run by hand takes the merge commit, and with `dry_run=true` (the default) it pushes nothing: `gh workflow run patch-release.yml -f sha=<merge-sha> -f dry_run=true`.
 
 **What a person has to set up.**
 
@@ -55,7 +55,7 @@ The App does the pushes and merges because a push made with `GITHUB_TOKEN` start
 **How to stop it.**
 
 - Disable both workflows: `gh workflow disable dependabot-auto-merge.yml` and `gh workflow disable patch-release.yml`. This cancels nothing already in flight: cancel a running run, and turn auto-merge off on an open Dependabot PR with `gh pr merge --disable-auto <number>`.
-- Or delete the Dependabot copy of the two App secrets, which stops Dependabot PRs from merging themselves. A cargo PR that a person merges still cuts a patch, because that run reads the Actions copy.
+- Or delete the Dependabot copy of the two App secrets, which stops Dependabot PRs from merging themselves. A patch or minor cargo PR that a person merges still cuts a patch, because that run reads the Actions copy.
 - To withdraw the App's access altogether, revoke its private key or uninstall it.
 
 ## Supply chain

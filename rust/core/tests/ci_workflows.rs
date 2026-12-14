@@ -745,8 +745,20 @@ fn the_patch_release_gates_on_green_cargo_dependabot_merges() {
             "top-level permissions are read-only",
         ),
         (
-            "group: patch-release\n  cancel-in-progress: false",
-            "two merges cannot count the same tag",
+            "group: patch-release\n  cancel-in-progress: false\n  queue: max",
+            "two merges cannot count the same tag, and a waiting run is not replaced (TAN-988)",
+        ),
+        (
+            "branch=\"release/$NEXT-run$GITHUB_RUN_ID.$GITHUB_RUN_ATTEMPT\"",
+            "a branch left by red gates does not block the next patch (TAN-988)",
+        ),
+        (
+            "sh Scripts/patch-check.sh \"$sha\"",
+            "a major merged by hand cuts no patch (TAN-988)",
+        ),
+        (
+            "needs.gates.result == 'failure'",
+            "red gates leave a summary line (TAN-988)",
         ),
         ("workflow_dispatch:", "a manual dry run exists"),
         ("dry_run", "the dry run pushes nothing"),
@@ -772,6 +784,47 @@ fn the_patch_release_gates_on_green_cargo_dependabot_merges() {
         rust.contains("inputs.ref != '' && 'true'"),
         "a call forces every gate, so the changes filter cannot skip one"
     );
+}
+
+/// TAN-988: a patch tag sits on an older tree, so the Release run there writes
+/// its notes with that tree's script. `main`'s script rewrites them.
+#[test]
+fn the_patch_notes_are_rewritten_from_main_after_the_release() {
+    let text = std::fs::read_to_string(workflows().join("patch-notes.yml"))
+        .expect("patch-notes.yml")
+        .replace("\r\n", "\n");
+    for (needle, why) in [
+        (
+            "\n  workflow_run:\n    workflows: [Release]\n    types: [completed]\n",
+            "triggers on a completed Release run",
+        ),
+        (
+            "github.event.workflow_run.conclusion == 'success'",
+            "only a published release",
+        ),
+        ("ref: main", "the script is main's, not the tag's"),
+        ("(cherry picked from commit ", "only a patch tag"),
+        (
+            "sh Scripts/release-notes.sh \"$TAG\"",
+            "regenerates the notes",
+        ),
+        (
+            "gh release edit \"$TAG\"",
+            "edits the release, never recreates it",
+        ),
+        ("No notes rewrite", "a skip leaves a summary line"),
+        (
+            "\npermissions:\n  contents: read\n",
+            "top-level permissions are read-only",
+        ),
+        ("persist-credentials: false", "the checkout keeps no token"),
+    ] {
+        assert!(
+            text.contains(needle),
+            "patch-notes.yml: {why} (missing {needle:?})"
+        );
+    }
+    assert!(!text.contains("pull_request:"), "never runs on PR code");
 }
 
 /// TAN-983: every published release, manual or automatic, is followed by a

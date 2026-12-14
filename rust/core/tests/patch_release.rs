@@ -1,8 +1,9 @@
 //! TAN-982: the scripts behind the automatic patch release, run against scratch
 //! git repositories. `next-patch.sh` counts the next tag from the highest
 //! semver tag, `release-notes.sh` reads a patch tag's cherry-pick trailers, and
-//! `lock-bumps.sh` names the crates a lock change bumped, and `pin-check.sh`
-//! says whether the plugin pin moves to a release (TAN-983).
+//! `lock-bumps.sh` names the crates a lock change bumped, `patch-check.sh`
+//! refuses a merge that carries a major (TAN-988), and `pin-check.sh` says
+//! whether the plugin pin moves to a release (TAN-983).
 
 // The scripts run on the Linux runner; the Windows `test` leg has no POSIX `sh`
 // with these paths, so the whole file is Unix-only.
@@ -249,6 +250,106 @@ fn lock_bumps_names_each_crate_whose_version_moved() {
     let run = sh(&dir, "lock-bumps.sh", &["old.lock", "new.lock"]);
     assert!(run.ok, "{}", run.stderr);
     assert_eq!(run.stdout.trim(), "sha2 0.11.1 0.11.3");
+}
+
+/// A Dependabot PR merged on `main`, its commit message ending in the metadata
+/// block Dependabot writes, one entry per `update-type` given.
+fn merge_dependabot(dir: &Path, update_types: &[&str]) -> String {
+    let mut message = String::from("Bump the cargo group\n\n---\nupdated-dependencies:\n");
+    for (i, kind) in update_types.iter().enumerate() {
+        message.push_str(&format!("- dependency-name: dep{i}\n"));
+        if !kind.is_empty() {
+            message.push_str(&format!("  update-type: {kind}\n"));
+        }
+    }
+    message.push_str("...\n");
+    git(dir, &["switch", "-q", "-c", "dependabot/cargo/dep", "main"]);
+    std::fs::write(dir.join("dep.txt"), "dep").unwrap();
+    git(dir, &["add", "-A"]);
+    git(
+        dir,
+        &[
+            "commit",
+            "-q",
+            "--author=dependabot[bot] <support@github.com>",
+            "-m",
+            &message,
+        ],
+    );
+    git(dir, &["switch", "-q", "main"]);
+    git(
+        dir,
+        &[
+            "merge",
+            "-q",
+            "--no-ff",
+            "-m",
+            "Merge pull request #2",
+            "dependabot/cargo/dep",
+        ],
+    );
+    git(dir, &["rev-parse", "HEAD"])
+}
+
+fn patch_check(label: &str, update_types: &[&str]) -> Run {
+    let dir = repo(label);
+    let merge = merge_dependabot(&dir, update_types);
+    sh(&dir, "patch-check.sh", &[&merge])
+}
+
+#[test]
+fn patch_check_says_nothing_for_patch_and_minor_updates() {
+    let run = patch_check(
+        "check-ok",
+        &["version-update:semver-patch", "version-update:semver-minor"],
+    );
+    assert!(run.ok, "{}", run.stderr);
+    assert_eq!(run.stdout, "");
+}
+
+#[test]
+fn patch_check_refuses_a_group_that_carries_a_major() {
+    let run = patch_check(
+        "check-major",
+        &["version-update:semver-patch", "version-update:semver-major"],
+    );
+    assert!(run.ok, "{}", run.stderr);
+    assert!(run.stdout.contains("semver-major"), "{:?}", run.stdout);
+}
+
+/// Fail closed, as the auto-merge gate does: no update type is not "patch".
+#[test]
+fn patch_check_refuses_an_update_with_no_known_type() {
+    for (label, types) in [
+        ("check-none", &[][..]),
+        ("check-blank", &["version-update:semver-patch", ""][..]),
+        ("check-odd", &["something-new"][..]),
+    ] {
+        let run = patch_check(label, types);
+        assert!(run.ok, "{}", run.stderr);
+        assert!(!run.stdout.is_empty(), "{label} passed");
+    }
+}
+
+/// A person who squashes or rebases the PR leaves one commit and no `^2`.
+#[test]
+fn patch_check_reads_a_merge_that_is_a_single_commit() {
+    let dir = repo("check-squash");
+    std::fs::write(dir.join("dep.txt"), "dep").unwrap();
+    git(&dir, &["add", "-A"]);
+    git(
+        &dir,
+        &[
+            "commit",
+            "-q",
+            "--author=dependabot[bot] <support@github.com>",
+            "-m",
+            "Bump dep\n\n- dependency-name: dep\n  update-type: version-update:semver-major",
+        ],
+    );
+    let run = sh(&dir, "patch-check.sh", &["HEAD"]);
+    assert!(run.ok, "{}", run.stderr);
+    assert!(run.stdout.contains("semver-major"), "{:?}", run.stdout);
 }
 
 /// A scratch repo whose marketplace manifest pins `reference` (TAN-983).
