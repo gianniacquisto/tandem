@@ -2964,9 +2964,10 @@ a.menu__option {
 }
 
 /* The board: the page ground is parchment and a column has no fill of its own;
- * its head is underlined in the status tone. The bottom and right room on the
- * column keeps a card's offset shadow inside the column's scroll box, and keeps
- * the card clear of an overlay scrollbar. */
+ * its head is underlined in the status tone. The column is a scroll box, so its
+ * room keeps what a card draws outside itself inside it: the focus ring on the
+ * left, and the offset shadow on the bottom and right, where it also keeps the
+ * card clear of an overlay scrollbar. */
 body:has(.tickets--board) {
   background: var(--parchment);
 }
@@ -2976,7 +2977,9 @@ body:has(.tickets--board) .shell__tab[aria-current="page"],
   background: var(--paper);
 }
 
-body:has(.tickets--board) :is(.shell__tab:not([aria-current="page"]), .shell__signout-button, .shell__header .menu__button):hover {
+body:has(.tickets--board) :is(.shell__tab:not([aria-current="page"]), .shell__signout-button, .project-switch .picker__trigger, .shell__header .menu__button, .filter-menu > .menu__button):hover,
+body:has(.tickets--board) .project-switch .picker__trigger[aria-expanded="true"],
+body:has(.tickets--board) :is(.shell__header, .tickets__barwrap) .menu[open] > .menu__button:not(.menu__button--primary) {
   background: var(--sand);
 }
 
@@ -2988,7 +2991,7 @@ body:has(.tickets--board) :is(.shell__tab:not([aria-current="page"]), .shell__si
 
 .board__column {
   max-height: calc(100vh - 190px);
-  padding: 0 8px 6px 0;
+  padding: 0 8px 6px 4px;
   border-radius: var(--radius-card);
 }
 

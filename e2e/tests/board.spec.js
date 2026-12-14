@@ -1132,6 +1132,61 @@ test.describe('Tandem serve browser suite', () => {
       expect(fit.bottom).toBeGreaterThanOrEqual(3);
       expect(fit.overflow).toBe(false);
 
+      // A focused card's ring (outline width plus offset) is whole on all four sides.
+      for (const which of ['first', 'last']) {
+        const focused = which === 'first' ? card : column.locator('.ticket-card').last();
+        await focused.focus();
+        await expect(focused).toHaveCSS('outline-style', 'solid');
+        const ring = await focused.evaluate((el, which) => {
+          el.scrollIntoView({ block: 'nearest' });
+          const col = el.closest('.board__column');
+          const style = getComputedStyle(el);
+          const box = col.getBoundingClientRect();
+          const rect = el.getBoundingClientRect();
+          const head = col.querySelector('.board__column-head').getBoundingClientRect();
+          return {
+            extent: parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset),
+            left: rect.left - (box.left + col.clientLeft),
+            right: box.left + col.clientLeft + col.clientWidth - rect.right,
+            top: rect.top - (which === 'first' ? head.bottom : box.top),
+            bottom: box.top + col.clientTop + col.clientHeight - rect.bottom,
+          };
+        }, which);
+        for (const side of ['left', 'right', 'top', 'bottom']) {
+          expect(ring[side], `${which} card ring, ${side}`).toBeGreaterThanOrEqual(ring.extent);
+        }
+      }
+
+      // The header and filter controls still show hover and open on the board ground.
+      await page.setViewportSize({ width: 1280, height: 720 });
+      for (const selector of ['.project-switch .picker__trigger', '.filter-menu > .menu__button', '.theme-menu > .menu__button']) {
+        await page.reload();
+        const ground = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+        const control = page.locator(selector);
+        await control.hover();
+        await expect(control, `${selector} hover`).not.toHaveCSS('background-color', ground);
+        await control.click();
+        await page.mouse.move(0, 0);
+        await expect(control, `${selector} open`).not.toHaveCSS('background-color', ground);
+        await expect(control, `${selector} open`).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+        await page.keyboard.press('Escape');
+      }
+      const hoverFills = await page.evaluate(() => {
+        const out = [];
+        for (const style of ['neutral', 'tandem', 'nord', 'gruvbox', 'solarized', 'catppuccin']) {
+          for (const theme of ['light', 'dark']) {
+            document.documentElement.setAttribute('data-style', style);
+            document.documentElement.setAttribute('data-theme', theme);
+            const tokens = getComputedStyle(document.documentElement);
+            out.push({ set: `${style} ${theme}`, fill: tokens.getPropertyValue('--sand').trim(), ground: tokens.getPropertyValue('--parchment').trim() });
+          }
+        }
+        return out;
+      });
+      for (const row of hoverFills) {
+        expect(row.fill, `${row.set} hover fill differs from the ground`).not.toBe(row.ground);
+      }
+
       // Hover and selection darken the border and keep the shadow.
       const resting = await card.evaluate((el) => getComputedStyle(el).borderTopColor);
       await card.hover();
