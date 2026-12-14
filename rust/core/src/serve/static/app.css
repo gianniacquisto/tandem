@@ -2565,7 +2565,7 @@ a.markdown__link:focus-visible {
 
 
 /* ==========================================================================
- * The restyle layer: airy layout, large titles, quiet chrome, tinted columns.
+ * The restyle layer: airy layout, large titles, quiet chrome, quiet columns.
  * It follows the rules above and wins over them on purpose; the palette is
  * whichever of the four token sets is on <html>, so none of it names a colour.
  * ========================================================================== */
@@ -2963,7 +2963,23 @@ a.menu__option {
   background: var(--sand);
 }
 
-/* The board: tinted columns, quiet heads. */
+/* The board: the page ground is parchment and a column has no fill of its own;
+ * its head is underlined in the status tone. The bottom and right room on the
+ * column keeps a card's offset shadow inside the column's scroll box, and keeps
+ * the card clear of an overlay scrollbar. */
+body:has(.tickets--board) {
+  background: var(--parchment);
+}
+
+body:has(.tickets--board) .shell__tab[aria-current="page"],
+.tickets--board .search--board {
+  background: var(--paper);
+}
+
+body:has(.tickets--board) :is(.shell__tab:not([aria-current="page"]), .shell__signout-button, .shell__header .menu__button):hover {
+  background: var(--sand);
+}
+
 .board {
   gap: 14px;
   padding-bottom: 24px;
@@ -2972,26 +2988,20 @@ a.menu__option {
 
 .board__column {
   max-height: calc(100vh - 190px);
-  padding: 0 8px 8px;
+  padding: 0 8px 6px 0;
   border-radius: var(--radius-card);
-  background: var(--col-tint, var(--parchment));
 }
 
-.board__column[data-status="backlog"] { --col-tint: var(--tint-backlog); }
-.board__column[data-status="on-hold"] { --col-tint: var(--tint-on-hold); }
-.board__column[data-status="ready"] { --col-tint: var(--tint-ready); }
-.board__column[data-status="in-progress"] { --col-tint: var(--tint-in-progress); }
-.board__column[data-status="in-review"] { --col-tint: var(--tint-in-review); }
-.board__column[data-status="done"] { --col-tint: var(--tint-done); }
-
 .board__column[data-targeted] {
-  background: var(--col-tint, var(--parchment));
+  background: transparent;
   outline: 2px solid var(--accent);
 }
 
 .board__column-head {
-  padding: 12px 6px 8px;
-  background: var(--col-tint, var(--parchment));
+  margin-bottom: var(--space-label);
+  padding: 10px 4px 8px;
+  border-bottom: 2px solid var(--status-line, var(--status-tone, var(--ink-dim)));
+  background: var(--parchment);
 }
 
 .board__column-title {
@@ -3010,23 +3020,24 @@ a.menu__option {
 
 .ticket-card {
   gap: 8px;
-  padding: 10px 12px;
-  border-color: transparent;
+  padding: 10px;
+  border: var(--hairline) solid var(--line);
   border-radius: var(--radius-control);
   background: var(--card);
-  box-shadow: 0 1px 2px var(--shadow);
+  box-shadow: var(--shadow-offset);
 }
 
 .ticket-card:hover,
 .ticket-card[aria-current="true"] {
+  border-color: var(--ink-dim);
   background: var(--card);
-  box-shadow: 0 2px 8px var(--shadow);
 }
 
 .ticket-card__title {
-  font-size: 14px;
+  font-size: var(--text-ui);
   font-weight: 500;
   line-height: 1.4;
+  overflow-wrap: anywhere;
 }
 
 .ticket-card__footer {
@@ -3256,23 +3267,27 @@ a.menu__option {
   color: var(--ink);
 }
 
-.board__column-label::before {
-  content: "";
-  display: inline-block;
-  width: 8px;
-  height: 8px;
-  margin-right: 8px;
-  border-radius: 50%;
-  background: var(--status-tone, var(--ink-dim));
-}
-
-/* The one status map: the board column dot and the ticket sheet's Status dot. */
+/* The one status map: the board column underline and the ticket sheet's Status dot. */
 :is(.board__column, .sheet__status-dot)[data-status="backlog"] { --status-tone: var(--ink-dim); }
 :is(.board__column, .sheet__status-dot)[data-status="on-hold"] { --status-tone: var(--tone-sun); }
 :is(.board__column, .sheet__status-dot)[data-status="ready"] { --status-tone: var(--tone-sky); }
 :is(.board__column, .sheet__status-dot)[data-status="in-progress"] { --status-tone: var(--tone-ember); }
 :is(.board__column, .sheet__status-dot)[data-status="in-review"] { --status-tone: var(--tone-accent); }
 :is(.board__column, .sheet__status-dot)[data-status="done"] { --status-tone: var(--tone-hill); }
+
+/* Where a status tone is under 3:1 on the page ground, that column's underline
+ * takes a darker token of the same palette. The sheet's dot keeps the tone. */
+html[data-style="tandem"][data-theme="light"] .board__column[data-status="ready"] { --status-line: var(--accent-deep); }
+html[data-style="tandem"][data-theme="light"] .board__column[data-status="in-progress"] { --status-line: var(--ember-deep); }
+html[data-style="nord"][data-theme="light"] .board__column[data-status="on-hold"] { --status-line: var(--ember); }
+html[data-style="nord"][data-theme="light"] .board__column[data-status="in-progress"] { --status-line: var(--ember-deep); }
+html[data-style="nord"][data-theme="light"] .board__column[data-status="done"] { --status-line: var(--moss-deep); }
+html[data-style="gruvbox"][data-theme="light"] .board__column[data-status="on-hold"] { --status-line: var(--moss-deep); }
+html[data-style="solarized"][data-theme="light"] .board__column[data-status="on-hold"] { --status-line: var(--ember-deep); }
+html[data-style="solarized"][data-theme="light"] .board__column[data-status="done"] { --status-line: var(--moss-deep); }
+html[data-style="catppuccin"][data-theme="light"] .board__column[data-status="on-hold"] { --status-line: var(--ember); }
+html[data-style="catppuccin"][data-theme="light"] .board__column[data-status="in-progress"] { --status-line: var(--ember-deep); }
+html[data-style="catppuccin"][data-theme="light"] .board__column[data-status="done"] { --status-line: var(--moss-deep); }
 
 .board__column-title {
   justify-content: flex-start;
@@ -3329,7 +3344,7 @@ a.menu__option {
 }
 
 .board::-webkit-scrollbar-thumb {
-  border: 3px solid var(--paper);
+  border: 3px solid var(--parchment);
   border-radius: 6px;
   background: var(--ink-dim);
 }
