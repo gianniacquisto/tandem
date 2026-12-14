@@ -1,5 +1,6 @@
 /*
- * The design tokens: eight palettes behind one scale.
+ * The design tokens: six styles, each light and dark (twelve sets), behind one
+ * scale.
  *
  * The style (`neutral`, the default, `tandem`, the parchment/moss/ember
  * palette kept from the retired app's theme, or `nord`, `gruvbox`,
@@ -10,9 +11,9 @@
  * from localStorage and `prefers-color-scheme`, and `tandem.js` keeps them
  * current. With no attribute the neutral light set applies. Every set declares
  * the same token names, so a component reads a variable and never a raw colour.
- * `rust/core/tests/tokens_css.rs` pins every value in all eight sets.
+ * `rust/core/tests/tokens_css.rs` pins every value in all twelve sets.
  *
- * The scale (geometry, motion, type) is shared by all eight.
+ * The scale (geometry, motion, type) is shared by all twelve sets.
  */
 :root {
   color-scheme: light;

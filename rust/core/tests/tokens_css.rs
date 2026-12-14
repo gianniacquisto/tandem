@@ -4,7 +4,7 @@
 //! `app/tests/shell.test.ts`: the palette is a fact of the served CSS now, and
 //! the check lives where the files do. `tokens.css` owns every colour; a
 //! component stylesheet or a template that hard-codes one would drift from the
-//! eight palettes this test pins.
+//! twelve sets this test pins.
 
 const TOKENS: &str = include_str!("../src/serve/static/tokens.css");
 const APP: &str = include_str!("../src/serve/static/app.css");
@@ -14,7 +14,7 @@ const SHEET: &str = include_str!("../templates/sheet.html");
 const NOTES: &str = include_str!("../templates/notes.html");
 const MARKDOWN: &str = include_str!("../templates/markdown.html");
 
-/// The eight palettes, in the file's order, keyed by the selector that scopes them.
+/// The twelve sets, in the file's order, keyed by the selector that scopes them.
 const NEUTRAL_LIGHT: [(&str, &str); 35] = [
     ("--paper", "#FFFFFF"),
     ("--parchment", "#F6F5F4"),
