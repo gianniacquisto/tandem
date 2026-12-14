@@ -139,7 +139,7 @@ const TANDEM_DARK: [(&str, &str); 35] = [
     ("--ink-dim", "#9C9583"),
     ("--ink-hint", "#6C675A"),
     ("--accent", "#93A48F"),
-    ("--accent-deep", "#6E7E6A"),
+    ("--accent-deep", "#8A9C86"),
     ("--ember", "#C08A70"),
     ("--ember-deep", "#9E6B54"),
     ("--moss", "#8FA084"),
@@ -708,6 +708,22 @@ fn neutral_and_published_palettes_meet_aa_on_surfaces_columns_and_cards() {
             let ratio = contrast(dot, value(set, "--card"));
             assert!(ratio >= 3.0, "{label}: {name} on the card is {ratio:.2}");
         }
+    }
+}
+
+/// TAN-974: `.banner--notice` writes `--accent-deep` on `--parchment`. This one
+/// pair is held to AA in the tandem sets, which the test above leaves out.
+#[test]
+fn tandem_notice_banner_text_meets_aa_on_parchment() {
+    for (label, set) in [
+        ("tandem light", &TANDEM_LIGHT[..]),
+        ("tandem dark", &TANDEM_DARK[..]),
+    ] {
+        let ratio = contrast(value(set, "--accent-deep"), value(set, "--parchment"));
+        assert!(
+            ratio >= 4.5,
+            "{label}: --accent-deep on --parchment is {ratio:.2}"
+        );
     }
 }
 
