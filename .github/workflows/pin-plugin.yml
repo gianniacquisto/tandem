@@ -24,11 +24,6 @@ on:
 permissions:
   contents: read
 
-# Two releases must not open their pin PRs over each other.
-concurrency:
-  group: pin-plugin
-  cancel-in-progress: false
-
 jobs:
   pin:
     name: pin
@@ -38,6 +33,12 @@ jobs:
       github.event.workflow_run.conclusion == 'success' &&
       github.event.workflow_run.event == 'push' &&
       startsWith(github.event.workflow_run.head_branch, 'v')
+    # Two releases must not open their pin PRs over each other. On the job, not
+    # the workflow: every finished Release run starts this file, and a skipped
+    # PR run must not replace a tag run that is waiting.
+    concurrency:
+      group: pin-plugin
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:

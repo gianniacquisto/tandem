@@ -818,6 +818,10 @@ fn the_pin_plugin_runs_after_a_successful_tag_release_with_the_app_token() {
             "the one writer of the ref",
         ),
         ("release/pin-plugin-", "the branch name the repo uses"),
+        (
+            "\n    concurrency:\n      group: pin-plugin\n",
+            "only the pin job queues, so a skipped run cancels no tag run",
+        ),
         ("--state all", "a re-run opens no second PR"),
         ("gh pr merge --auto --merge", "the pin PR merges itself"),
         (
