@@ -15,6 +15,7 @@ name: patch-release
 # merge-back PR. The workflow checks out main and tags only, never PR code.
 #
 # A run that cuts nothing leaves one line in its step summary saying why.
+# patch-notes.yml writes the published notes (TAN-988).
 
 on:
   workflow_run:
@@ -36,10 +37,14 @@ on:
 permissions:
   contents: read
 
-# Two merges must not compute the same tag.
+# Two merges must not compute the same tag, so runs go one at a time. `queue:
+# max` keeps every waiting run (up to 100): by default only one waits, and a
+# later push to main would replace a cargo merge's run with no line anywhere
+# (TAN-988).
 concurrency:
   group: patch-release
   cancel-in-progress: false
+  queue: max
 
 jobs:
   plan:
@@ -94,6 +99,9 @@ jobs:
             dependabot/cargo/*) ;;
             *) skip "PR #$number is not a cargo update (branch '$head'): an actions or other merge cuts no release." ;;
           esac
+          # A person can merge a major by hand; it still cuts no patch.
+          reason=$(sh Scripts/patch-check.sh "$sha")
+          [ -z "$reason" ] || skip "PR #$number $reason"
           echo "go=true" >> "$GITHUB_OUTPUT"
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
           echo "number=$number" >> "$GITHUB_OUTPUT"
@@ -139,7 +147,9 @@ jobs:
           work=$(mktemp -d)
           # The helper lives on main; the branch below is an older tree.
           cp Scripts/lock-bumps.sh "$work/"
-          branch="release/$NEXT"
+          # One name per run: a branch that red gates left on origin never
+          # stands in the next patch's way, and nothing is force-pushed.
+          branch="release/$NEXT-run$GITHUB_RUN_ID.$GITHUB_RUN_ATTEMPT"
           git switch -q -c "$branch" "refs/tags/$PREV"
 
           # The lock is what usually fails to apply: take the manifest changes
@@ -205,6 +215,20 @@ jobs:
     uses: ./.github/workflows/rust.yml
     with:
       ref: ${{ needs.plan.outputs.branch }}
+
+  # Red gates tag nothing. The branch stays for reading; say so.
+  red:
+    name: red gates
+    needs: [plan, gates]
+    if: always() && needs.gates.result == 'failure'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      TAG: ${{ needs.plan.outputs.tag }}
+      BRANCH: ${{ needs.plan.outputs.branch }}
+    steps:
+      - name: Say why nothing was tagged
+        run: echo "No patch release $TAG - the gates are red on $BRANCH. The branch stays on origin and blocks nothing; delete it once you have read the failure." >> "$GITHUB_STEP_SUMMARY"
 
   tag:
     name: tag

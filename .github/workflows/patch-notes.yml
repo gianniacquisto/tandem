@@ -1,0 +1,60 @@
+name: patch-notes
+
+# Write a patch release's notes with main's script (TAN-988).
+#
+# A patch tag sits on a cherry-pick onto the previous tag, so the Release run
+# there uses that older tree's release.yml and Scripts/release-notes.sh. A tree
+# from before the script knew patch tags publishes the lead line alone, and
+# every patch cut on top of it does the same until a minor release. The patch
+# itself carries only the dependency update (TAN-982), so the fix is here:
+# after the release is published, main's script rewrites its notes.
+#
+# Nothing but the notes changes, so GITHUB_TOKEN is enough and the App secret
+# is not read. A run that rewrites nothing leaves one line in its step summary.
+
+on:
+  workflow_run:
+    workflows: [Release]
+    types: [completed]
+
+permissions:
+  contents: read
+
+jobs:
+  notes:
+    name: notes
+    # A tag run is a push whose head branch is the tag name.
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      startsWith(github.event.workflow_run.head_branch, 'v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write # `gh release edit`
+      pull-requests: read # the script reads each PR's title and labels
+    env:
+      TAG: ${{ github.event.workflow_run.head_branch }}
+    steps:
+      - name: Check out main and every tag
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Rewrite the notes of a patch release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          skip() { echo "No notes rewrite for $TAG: $1" >> "$GITHUB_STEP_SUMMARY"; exit 0; }
+          printf '%s' "$TAG" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$' || skip "it is not a vX.Y.Z release tag."
+          # A patch tag is the cherry-pick itself, with the trailer git writes.
+          message=$(git log -1 --format=%B "refs/tags/$TAG")
+          case "$message" in
+            *'(cherry picked from commit '*) ;;
+            *) skip "it is not a patch tag, so the Release run's notes stand." ;;
+          esac
+          notes=$(sh Scripts/release-notes.sh "$TAG")
+          gh release edit "$TAG" --notes "$notes"
+          echo "Rewrote the notes of $TAG with main's Scripts/release-notes.sh." >> "$GITHUB_STEP_SUMMARY"
