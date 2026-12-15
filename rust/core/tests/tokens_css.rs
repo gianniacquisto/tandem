@@ -4,7 +4,7 @@
 //! `app/tests/shell.test.ts`: the palette is a fact of the served CSS now, and
 //! the check lives where the files do. `tokens.css` owns every colour; a
 //! component stylesheet or a template that hard-codes one would drift from the
-//! twelve sets this test pins.
+//! twelve palette sets this test pins.
 
 const TOKENS: &str = include_str!("../src/serve/static/tokens.css");
 const APP: &str = include_str!("../src/serve/static/app.css");
@@ -14,8 +14,8 @@ const SHEET: &str = include_str!("../templates/sheet.html");
 const NOTES: &str = include_str!("../templates/notes.html");
 const MARKDOWN: &str = include_str!("../templates/markdown.html");
 
-/// The twelve sets, in the file's order, keyed by the selector that scopes them.
-const NEUTRAL_LIGHT: [(&str, &str); 35] = [
+/// The twelve palette sets, in the file's order, keyed by the selector that scopes them.
+const NEUTRAL_LIGHT: [(&str, &str); 29] = [
     ("--paper", "#FFFFFF"),
     ("--parchment", "#F6F5F4"),
     ("--sand", "#EDE9E4"),
@@ -38,12 +38,6 @@ const NEUTRAL_LIGHT: [(&str, &str); 35] = [
     ("--wikilink-chip", "#E6E0F5"),
     ("--wikilink-chip-broken", "#FDE0EC"),
     ("--card", "#FFFFFF"),
-    ("--tint-backlog", "#F0EEEC"),
-    ("--tint-on-hold", "#FEF7D6"),
-    ("--tint-ready", "#DCECFA"),
-    ("--tint-in-progress", "#FFE8D4"),
-    ("--tint-in-review", "#E6E0F5"),
-    ("--tint-done", "#D9F3E1"),
     ("--tone-moss", "#2A9D99"),
     ("--tone-ember", "#DD5B00"),
     ("--tone-accent", "#5645D4"),
@@ -53,7 +47,7 @@ const NEUTRAL_LIGHT: [(&str, &str); 35] = [
     ("--tone-sky", "#0075DE"),
 ];
 
-const NEUTRAL_DARK: [(&str, &str); 35] = [
+const NEUTRAL_DARK: [(&str, &str); 29] = [
     ("--paper", "#191918"),
     ("--parchment", "#222120"),
     ("--sand", "#2D2B29"),
@@ -76,12 +70,6 @@ const NEUTRAL_DARK: [(&str, &str); 35] = [
     ("--wikilink-chip", "#2E2A44"),
     ("--wikilink-chip-broken", "#43283A"),
     ("--card", "#2A2927"),
-    ("--tint-backlog", "#212120"),
-    ("--tint-on-hold", "#2B2818"),
-    ("--tint-ready", "#1D2A38"),
-    ("--tint-in-progress", "#32261C"),
-    ("--tint-in-review", "#27233A"),
-    ("--tint-done", "#1C2B22"),
     ("--tone-moss", "#5CC4BF"),
     ("--tone-ember", "#F08A4B"),
     ("--tone-accent", "#A89DF2"),
@@ -91,7 +79,7 @@ const NEUTRAL_DARK: [(&str, &str); 35] = [
     ("--tone-sky", "#5AAEF0"),
 ];
 
-const TANDEM_LIGHT: [(&str, &str); 35] = [
+const TANDEM_LIGHT: [(&str, &str); 29] = [
     ("--paper", "#F1E9D7"),
     ("--parchment", "#E7DECA"),
     ("--sand", "#D6C9AE"),
@@ -114,12 +102,6 @@ const TANDEM_LIGHT: [(&str, &str); 35] = [
     ("--wikilink-chip", "#DAD6C5"),
     ("--wikilink-chip-broken", "#EFE3D6"),
     ("--card", "#F6F0E2"),
-    ("--tint-backlog", "#EAE2CF"),
-    ("--tint-on-hold", "#EFE3C4"),
-    ("--tint-ready", "#DEE5E0"),
-    ("--tint-in-progress", "#EBDCC4"),
-    ("--tint-in-review", "#E0E3D8"),
-    ("--tint-done", "#DCE4D2"),
     ("--tone-moss", "#6C7A66"),
     ("--tone-ember", "#A9745C"),
     ("--tone-accent", "#6E7D6E"),
@@ -129,7 +111,7 @@ const TANDEM_LIGHT: [(&str, &str); 35] = [
     ("--tone-sky", "#5E8696"),
 ];
 
-const TANDEM_DARK: [(&str, &str); 35] = [
+const TANDEM_DARK: [(&str, &str); 29] = [
     ("--paper", "#23211C"),
     ("--parchment", "#2C2A23"),
     ("--sand", "#3C3930"),
@@ -152,12 +134,6 @@ const TANDEM_DARK: [(&str, &str); 35] = [
     ("--wikilink-chip", "#33362E"),
     ("--wikilink-chip-broken", "#322D27"),
     ("--card", "#2C2A23"),
-    ("--tint-backlog", "#27251F"),
-    ("--tint-on-hold", "#2F2B1F"),
-    ("--tint-ready", "#262B27"),
-    ("--tint-in-progress", "#2F2922"),
-    ("--tint-in-review", "#282A24"),
-    ("--tint-done", "#252B23"),
     ("--tone-moss", "#8FA084"),
     ("--tone-ember", "#C08A70"),
     ("--tone-accent", "#93A48F"),
@@ -167,7 +143,7 @@ const TANDEM_DARK: [(&str, &str); 35] = [
     ("--tone-sky", "#8FB3C2"),
 ];
 
-const NORD_LIGHT: [(&str, &str); 35] = [
+const NORD_LIGHT: [(&str, &str); 29] = [
     ("--paper", "#ECEFF4"),
     ("--parchment", "#E5E9F0"),
     ("--sand", "#D8DEE9"),
@@ -190,12 +166,6 @@ const NORD_LIGHT: [(&str, &str); 35] = [
     ("--wikilink-chip", "#D0D9E6"),
     ("--wikilink-chip-broken", "#E3D3D8"),
     ("--card", "#F6F8FB"),
-    ("--tint-backlog", "#E2E6EB"),
-    ("--tint-on-hold", "#ECE9E3"),
-    ("--tint-ready", "#D5DDE8"),
-    ("--tint-in-progress", "#E8DEDF"),
-    ("--tint-in-review", "#E3DFE9"),
-    ("--tint-done", "#E0E7E3"),
     ("--tone-moss", "#709392"),
     ("--tone-ember", "#BE7B67"),
     ("--tone-accent", "#5E81AC"),
@@ -205,7 +175,7 @@ const NORD_LIGHT: [(&str, &str); 35] = [
     ("--tone-sky", "#5E81AC"),
 ];
 
-const NORD_DARK: [(&str, &str); 35] = [
+const NORD_DARK: [(&str, &str); 29] = [
     ("--paper", "#2E3440"),
     ("--parchment", "#3B4252"),
     ("--sand", "#434C5E"),
@@ -228,12 +198,6 @@ const NORD_DARK: [(&str, &str); 35] = [
     ("--wikilink-chip", "#40505D"),
     ("--wikilink-chip-broken", "#4B3D48"),
     ("--card", "#3B4252"),
-    ("--tint-backlog", "#383D49"),
-    ("--tint-on-hold", "#4C4C4C"),
-    ("--tint-ready", "#3B4555"),
-    ("--tint-in-progress", "#484148"),
-    ("--tint-in-review", "#434251"),
-    ("--tint-done", "#414A4C"),
     ("--tone-moss", "#8FBCBB"),
     ("--tone-ember", "#D08770"),
     ("--tone-accent", "#88C0D0"),
@@ -243,7 +207,7 @@ const NORD_DARK: [(&str, &str); 35] = [
     ("--tone-sky", "#81A1C1"),
 ];
 
-const GRUVBOX_LIGHT: [(&str, &str); 35] = [
+const GRUVBOX_LIGHT: [(&str, &str); 29] = [
     ("--paper", "#FBF1C7"),
     ("--parchment", "#EBDBB2"),
     ("--sand", "#D5C4A1"),
@@ -266,12 +230,6 @@ const GRUVBOX_LIGHT: [(&str, &str); 35] = [
     ("--wikilink-chip", "#CAD5B7"),
     ("--wikilink-chip-broken", "#E8C1A0"),
     ("--card", "#F9F5D7"),
-    ("--tint-backlog", "#F1E8C0"),
-    ("--tint-on-hold", "#F0DDAA"),
-    ("--tint-ready", "#D4DBBA"),
-    ("--tint-in-progress", "#EFD4A8"),
-    ("--tint-in-review", "#EAD5B9"),
-    ("--tint-done", "#E6DDA9"),
     ("--tone-moss", "#427B58"),
     ("--tone-ember", "#AF3A03"),
     ("--tone-accent", "#076678"),
@@ -281,7 +239,7 @@ const GRUVBOX_LIGHT: [(&str, &str); 35] = [
     ("--tone-sky", "#076678"),
 ];
 
-const GRUVBOX_DARK: [(&str, &str); 35] = [
+const GRUVBOX_DARK: [(&str, &str); 29] = [
     ("--paper", "#282828"),
     ("--parchment", "#32302F"),
     ("--sand", "#3C3836"),
@@ -304,12 +262,6 @@ const GRUVBOX_DARK: [(&str, &str); 35] = [
     ("--wikilink-chip", "#3A413E"),
     ("--wikilink-chip-broken", "#522F2A"),
     ("--card", "#3C3836"),
-    ("--tint-backlog", "#32312F"),
-    ("--tint-on-hold", "#4A4029"),
-    ("--tint-ready", "#373C3A"),
-    ("--tint-in-progress", "#4A3626"),
-    ("--tint-in-review", "#43373A"),
-    ("--tint-done", "#3F4028"),
     ("--tone-moss", "#8EC07C"),
     ("--tone-ember", "#FE8019"),
     ("--tone-accent", "#83A598"),
@@ -319,7 +271,7 @@ const GRUVBOX_DARK: [(&str, &str); 35] = [
     ("--tone-sky", "#83A598"),
 ];
 
-const SOLARIZED_LIGHT: [(&str, &str); 35] = [
+const SOLARIZED_LIGHT: [(&str, &str); 29] = [
     ("--paper", "#FDF6E3"),
     ("--parchment", "#EEE8D5"),
     ("--sand", "#E1DAC3"),
@@ -342,12 +294,6 @@ const SOLARIZED_LIGHT: [(&str, &str); 35] = [
     ("--wikilink-chip", "#D2E1E0"),
     ("--wikilink-chip-broken", "#F6CFBF"),
     ("--card", "#FFFBEE"),
-    ("--tint-backlog", "#F1ECDB"),
-    ("--tint-on-hold", "#F1E5BF"),
-    ("--tint-ready", "#DBE5E0"),
-    ("--tint-in-progress", "#F5DBC2"),
-    ("--tint-in-review", "#E6E1DE"),
-    ("--tint-done", "#EAE7BF"),
     ("--tone-moss", "#2AA198"),
     ("--tone-ember", "#CB4B16"),
     ("--tone-accent", "#268BD2"),
@@ -357,7 +303,7 @@ const SOLARIZED_LIGHT: [(&str, &str); 35] = [
     ("--tone-sky", "#268BD2"),
 ];
 
-const SOLARIZED_DARK: [(&str, &str); 35] = [
+const SOLARIZED_DARK: [(&str, &str); 29] = [
     ("--paper", "#002B36"),
     ("--parchment", "#073642"),
     ("--sand", "#0F4350"),
@@ -380,12 +326,6 @@ const SOLARIZED_DARK: [(&str, &str); 35] = [
     ("--wikilink-chip", "#083E55"),
     ("--wikilink-chip-broken", "#2C2C35"),
     ("--card", "#073642"),
-    ("--tint-backlog", "#0C343E"),
-    ("--tint-on-hold", "#1D3A2D"),
-    ("--tint-ready", "#063A4F"),
-    ("--tint-in-progress", "#203031"),
-    ("--tint-in-review", "#11364D"),
-    ("--tint-done", "#153D2D"),
     ("--tone-moss", "#2AA198"),
     ("--tone-ember", "#CE5524"),
     ("--tone-accent", "#268BD2"),
@@ -395,7 +335,7 @@ const SOLARIZED_DARK: [(&str, &str); 35] = [
     ("--tone-sky", "#268BD2"),
 ];
 
-const CATPPUCCIN_LIGHT: [(&str, &str); 35] = [
+const CATPPUCCIN_LIGHT: [(&str, &str); 29] = [
     ("--paper", "#EFF1F5"),
     ("--parchment", "#E6E9EF"),
     ("--sand", "#DCE0E8"),
@@ -418,12 +358,6 @@ const CATPPUCCIN_LIGHT: [(&str, &str); 35] = [
     ("--wikilink-chip", "#DACCF4"),
     ("--wikilink-chip-broken", "#E9C4CF"),
     ("--card", "#FFFFFF"),
-    ("--tint-backlog", "#E7E9EE"),
-    ("--tint-on-hold", "#ECE1D2"),
-    ("--tint-ready", "#CEDBF5"),
-    ("--tint-in-progress", "#F1DAD0"),
-    ("--tint-in-review", "#DFD4F4"),
-    ("--tint-done", "#D3E4D5"),
     ("--tone-moss", "#179299"),
     ("--tone-ember", "#F6610B"),
     ("--tone-accent", "#8839EF"),
@@ -433,7 +367,7 @@ const CATPPUCCIN_LIGHT: [(&str, &str); 35] = [
     ("--tone-sky", "#1E66F5"),
 ];
 
-const CATPPUCCIN_DARK: [(&str, &str); 35] = [
+const CATPPUCCIN_DARK: [(&str, &str); 29] = [
     ("--paper", "#1E1E2E"),
     ("--parchment", "#181825"),
     ("--sand", "#313244"),
@@ -456,12 +390,6 @@ const CATPPUCCIN_DARK: [(&str, &str); 35] = [
     ("--wikilink-chip", "#413956"),
     ("--wikilink-chip-broken", "#493446"),
     ("--card", "#313244"),
-    ("--tint-backlog", "#272738"),
-    ("--tint-on-hold", "#413D43"),
-    ("--tint-ready", "#2F364F"),
-    ("--tint-in-progress", "#41363C"),
-    ("--tint-in-review", "#3A344E"),
-    ("--tint-done", "#343E40"),
     ("--tone-moss", "#94E2D5"),
     ("--tone-ember", "#FAB387"),
     ("--tone-accent", "#CBA6F7"),
@@ -471,7 +399,8 @@ const CATPPUCCIN_DARK: [(&str, &str); 35] = [
     ("--tone-sky", "#89B4FA"),
 ];
 /// The geometry, motion and layout scale, in the file's order.
-const SCALE: [&str; 18] = [
+const SCALE: [&str; 19] = [
+    "--shadow-offset",
     "--space-panel",
     "--hairline",
     "--radius-checkbox",
@@ -622,6 +551,19 @@ fn tokens_pin_the_geometry_and_motion_scale() {
     }
 }
 
+/// TAN-991: the columns carry no tint, and the card's offset shadow has one
+/// source, `:root`, which follows every palette through `--line`.
+#[test]
+fn no_set_tints_a_column_and_the_offset_shadow_is_one_root_token() {
+    assert!(!TOKENS.contains("--tint-"), "tokens.css defines --tint-");
+    assert!(!APP.contains("--tint-") && !APP.contains("--col-tint"));
+    let tokens = TOKENS.replace("\r\n", "\n");
+    let start = tokens.find("\n:root {").expect(":root");
+    let root = &tokens[start..start + tokens[start..].find("\n}").unwrap()];
+    assert!(root.contains("--shadow-offset: 3px 3px 0 var(--line);"));
+    assert_eq!(TOKENS.matches("--shadow-offset:").count(), 1);
+}
+
 /// TAN-863: the panel padding is one shared scale token (the scale lives in
 /// `:root`, so every palette inherits it); `.menu__panel` uses it with the
 /// viewport clamp, and the rename panel anchors to its own button.
@@ -666,7 +608,7 @@ fn value<'a>(set: &'a [(&'a str, &'a str)], name: &str) -> &'a str {
     set.iter().find(|(n, _)| *n == name).unwrap().1
 }
 
-/// AA for the neutral palettes and the four published ones: text is 4.5:1 on every surface, tinted column
+/// AA for the neutral palettes and the four published ones: text is 4.5:1 on every surface, page ground
 /// and card it can sit on, and a label dot is 3:1 on the card. The tandem
 /// palettes are the frozen cutover values and are not held to this bar.
 #[test]
@@ -685,9 +627,7 @@ fn neutral_and_published_palettes_meet_aa_on_surfaces_columns_and_cards() {
     ] {
         let surfaces: Vec<&str> = set
             .iter()
-            .filter(|(n, _)| {
-                matches!(*n, "--paper" | "--parchment" | "--card") || n.starts_with("--tint-")
-            })
+            .filter(|(n, _)| matches!(*n, "--paper" | "--parchment" | "--card"))
             .map(|(n, _)| *n)
             .collect();
         for text in [

@@ -1,6 +1,5 @@
 /*
- * The design tokens: six styles, each light and dark (twelve sets), behind one
- * scale.
+ * The design tokens: twelve palette sets behind one scale.
  *
  * The style (`neutral`, the default, `tandem`, the parchment/moss/ember
  * palette kept from the retired app's theme, or `nord`, `gruvbox`,
@@ -13,7 +12,7 @@
  * the same token names, so a component reads a variable and never a raw colour.
  * `rust/core/tests/tokens_css.rs` pins every value in all twelve sets.
  *
- * The scale (geometry, motion, type) is shared by all twelve sets.
+ * The scale (geometry, motion, type) is shared by all twelve.
  */
 :root {
   color-scheme: light;
@@ -22,6 +21,8 @@
   --radius-checkbox: 5px;
   --radius-control: 9px;
   --radius-card: 12px;
+  /* A board card's flat shadow; `--line` makes it follow the palette. */
+  --shadow-offset: 3px 3px 0 var(--line);
   --space-gutter: 20px;
   --space-panel: 12px;
   --space-row: 40px;
@@ -68,12 +69,6 @@ html[data-style="neutral"][data-theme="light"] {
   --wikilink-chip: #E6E0F5;
   --wikilink-chip-broken: #FDE0EC;
   --card: #FFFFFF;
-  --tint-backlog: #F0EEEC;
-  --tint-on-hold: #FEF7D6;
-  --tint-ready: #DCECFA;
-  --tint-in-progress: #FFE8D4;
-  --tint-in-review: #E6E0F5;
-  --tint-done: #D9F3E1;
   --tone-moss: #2A9D99;
   --tone-ember: #DD5B00;
   --tone-accent: #5645D4;
@@ -107,12 +102,6 @@ html[data-style="neutral"][data-theme="dark"] {
   --wikilink-chip: #2E2A44;
   --wikilink-chip-broken: #43283A;
   --card: #2A2927;
-  --tint-backlog: #212120;
-  --tint-on-hold: #2B2818;
-  --tint-ready: #1D2A38;
-  --tint-in-progress: #32261C;
-  --tint-in-review: #27233A;
-  --tint-done: #1C2B22;
   --tone-moss: #5CC4BF;
   --tone-ember: #F08A4B;
   --tone-accent: #A89DF2;
@@ -146,12 +135,6 @@ html[data-style="tandem"][data-theme="light"] {
   --wikilink-chip: #DAD6C5;
   --wikilink-chip-broken: #EFE3D6;
   --card: #F6F0E2;
-  --tint-backlog: #EAE2CF;
-  --tint-on-hold: #EFE3C4;
-  --tint-ready: #DEE5E0;
-  --tint-in-progress: #EBDCC4;
-  --tint-in-review: #E0E3D8;
-  --tint-done: #DCE4D2;
   --tone-moss: #6C7A66;
   --tone-ember: #A9745C;
   --tone-accent: #6E7D6E;
@@ -185,12 +168,6 @@ html[data-style="tandem"][data-theme="dark"] {
   --wikilink-chip: #33362E;
   --wikilink-chip-broken: #322D27;
   --card: #2C2A23;
-  --tint-backlog: #27251F;
-  --tint-on-hold: #2F2B1F;
-  --tint-ready: #262B27;
-  --tint-in-progress: #2F2922;
-  --tint-in-review: #282A24;
-  --tint-done: #252B23;
   --tone-moss: #8FA084;
   --tone-ember: #C08A70;
   --tone-accent: #93A48F;
@@ -224,12 +201,6 @@ html[data-style="nord"][data-theme="light"] {
   --wikilink-chip: #D0D9E6;
   --wikilink-chip-broken: #E3D3D8;
   --card: #F6F8FB;
-  --tint-backlog: #E2E6EB;
-  --tint-on-hold: #ECE9E3;
-  --tint-ready: #D5DDE8;
-  --tint-in-progress: #E8DEDF;
-  --tint-in-review: #E3DFE9;
-  --tint-done: #E0E7E3;
   --tone-moss: #709392; /* AA nudge: published #8FBCBB */
   --tone-ember: #BE7B67; /* AA nudge: published #D08770 */
   --tone-accent: #5E81AC;
@@ -263,12 +234,6 @@ html[data-style="nord"][data-theme="dark"] {
   --wikilink-chip: #40505D;
   --wikilink-chip-broken: #4B3D48;
   --card: #3B4252;
-  --tint-backlog: #383D49;
-  --tint-on-hold: #4C4C4C;
-  --tint-ready: #3B4555;
-  --tint-in-progress: #484148;
-  --tint-in-review: #434251;
-  --tint-done: #414A4C;
   --tone-moss: #8FBCBB;
   --tone-ember: #D08770;
   --tone-accent: #88C0D0;
@@ -302,12 +267,6 @@ html[data-style="gruvbox"][data-theme="light"] {
   --wikilink-chip: #CAD5B7;
   --wikilink-chip-broken: #E8C1A0;
   --card: #F9F5D7;
-  --tint-backlog: #F1E8C0;
-  --tint-on-hold: #F0DDAA;
-  --tint-ready: #D4DBBA;
-  --tint-in-progress: #EFD4A8;
-  --tint-in-review: #EAD5B9;
-  --tint-done: #E6DDA9;
   --tone-moss: #427B58;
   --tone-ember: #AF3A03;
   --tone-accent: #076678;
@@ -341,12 +300,6 @@ html[data-style="gruvbox"][data-theme="dark"] {
   --wikilink-chip: #3A413E;
   --wikilink-chip-broken: #522F2A;
   --card: #3C3836;
-  --tint-backlog: #32312F;
-  --tint-on-hold: #4A4029;
-  --tint-ready: #373C3A;
-  --tint-in-progress: #4A3626;
-  --tint-in-review: #43373A;
-  --tint-done: #3F4028;
   --tone-moss: #8EC07C;
   --tone-ember: #FE8019;
   --tone-accent: #83A598;
@@ -380,12 +333,6 @@ html[data-style="solarized"][data-theme="light"] {
   --wikilink-chip: #D2E1E0;
   --wikilink-chip-broken: #F6CFBF;
   --card: #FFFBEE;
-  --tint-backlog: #F1ECDB;
-  --tint-on-hold: #F1E5BF;
-  --tint-ready: #DBE5E0;
-  --tint-in-progress: #F5DBC2;
-  --tint-in-review: #E6E1DE;
-  --tint-done: #EAE7BF;
   --tone-moss: #2AA198;
   --tone-ember: #CB4B16;
   --tone-accent: #268BD2;
@@ -419,12 +366,6 @@ html[data-style="solarized"][data-theme="dark"] {
   --wikilink-chip: #083E55;
   --wikilink-chip-broken: #2C2C35;
   --card: #073642;
-  --tint-backlog: #0C343E;
-  --tint-on-hold: #1D3A2D;
-  --tint-ready: #063A4F;
-  --tint-in-progress: #203031;
-  --tint-in-review: #11364D;
-  --tint-done: #153D2D;
   --tone-moss: #2AA198;
   --tone-ember: #CE5524; /* AA nudge: published #CB4B16 */
   --tone-accent: #268BD2;
@@ -458,12 +399,6 @@ html[data-style="catppuccin"][data-theme="light"] {
   --wikilink-chip: #DACCF4;
   --wikilink-chip-broken: #E9C4CF;
   --card: #FFFFFF;
-  --tint-backlog: #E7E9EE;
-  --tint-on-hold: #ECE1D2;
-  --tint-ready: #CEDBF5;
-  --tint-in-progress: #F1DAD0;
-  --tint-in-review: #DFD4F4;
-  --tint-done: #D3E4D5;
   --tone-moss: #179299;
   --tone-ember: #F6610B; /* AA nudge: published #FE640B */
   --tone-accent: #8839EF;
@@ -497,12 +432,6 @@ html[data-style="catppuccin"][data-theme="dark"] {
   --wikilink-chip: #413956;
   --wikilink-chip-broken: #493446;
   --card: #313244;
-  --tint-backlog: #272738;
-  --tint-on-hold: #413D43;
-  --tint-ready: #2F364F;
-  --tint-in-progress: #41363C;
-  --tint-in-review: #3A344E;
-  --tint-done: #343E40;
   --tone-moss: #94E2D5;
   --tone-ember: #FAB387;
   --tone-accent: #CBA6F7;
