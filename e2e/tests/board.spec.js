@@ -1057,4 +1057,155 @@ test.describe('Tandem serve browser suite', () => {
       await srv.stop();
     }
   });
+
+  test('26. quiet columns: no fill, a status underline at 3:1 in every palette, and an offset card shadow that is not clipped', async ({ page }, testInfo) => {
+    const srv = await startServer();
+    try {
+      for (let i = 0; i < 14; i++) {
+        srv.cli(['ticket', 'add', '--project', 'Tandem', '--title', `Scroll filler ${i}`]);
+      }
+      srv.cli(['ticket', 'add', '--project', 'Tandem', '--title', 'rust/core/src/serve/static/tokens_css_pins_every_palette_value_here']);
+      await page.goto(`${srv.baseURL}/board`);
+
+      const column = page.locator('.board__column[data-status="backlog"]');
+      const head = column.locator('.board__column-head');
+      const card = column.locator('.ticket-card').first();
+
+      for (const theme of ['light', 'dark']) {
+        await page.evaluate((t) => document.documentElement.setAttribute('data-theme', t), theme);
+        await expect(column).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+        await expect(head).toHaveCSS('border-bottom-width', '2px');
+        await expect(head).toHaveCSS('border-bottom-style', 'solid');
+        await expect(card).toHaveCSS('box-shadow', /3px 3px 0px 0px/);
+        await testInfo.attach(`board-${theme}`, {
+          body: await page.screenshot({ fullPage: true }),
+          contentType: 'image/png',
+        });
+      }
+
+      // Every column head underline is a 3:1 graphic on the page ground, in all 12 sets.
+      const rows = await page.evaluate(() => {
+        const lum = (rgb) => {
+          const c = rgb.match(/[\d.]+/g).slice(0, 3).map((v) => {
+            const x = Number(v) / 255;
+            return x <= 0.03928 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4);
+          });
+          return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+        };
+        const out = [];
+        for (const style of ['neutral', 'tandem', 'nord', 'gruvbox', 'solarized', 'catppuccin']) {
+          for (const theme of ['light', 'dark']) {
+            document.documentElement.setAttribute('data-style', style);
+            document.documentElement.setAttribute('data-theme', theme);
+            const ground = getComputedStyle(document.body).backgroundColor;
+            for (const h of document.querySelectorAll('.board__column-head')) {
+              const line = getComputedStyle(h).borderBottomColor;
+              const [a, b] = [lum(line), lum(ground)].sort((x, y) => y - x);
+              out.push({ set: `${style} ${theme} ${h.parentElement.dataset.status}`, ratio: (a + 0.05) / (b + 0.05), ground, head: getComputedStyle(h).backgroundColor });
+            }
+          }
+        }
+        return out;
+      });
+      expect(rows).toHaveLength(72);
+      for (const row of rows) {
+        expect(row.head, `${row.set} head matches the ground`).toBe(row.ground);
+        expect(row.ratio, `${row.set} underline contrast`).toBeGreaterThanOrEqual(3);
+      }
+
+      // The column scrolls; the last card's shadow and a long title stay inside it.
+      await page.setViewportSize({ width: 800, height: 600 });
+      await column.evaluate((el) => { el.scrollTop = el.scrollHeight; });
+      const fit = await column.evaluate((el) => {
+        const box = el.getBoundingClientRect();
+        const cards = el.querySelectorAll('.ticket-card');
+        const last = cards[cards.length - 1].getBoundingClientRect();
+        return {
+          scrolls: el.scrollHeight > el.clientHeight,
+          right: box.left + el.clientLeft + el.clientWidth - last.right,
+          bottom: box.top + el.clientTop + el.clientHeight - last.bottom,
+          overflow: [...cards].some((c) => c.scrollWidth > c.clientWidth),
+        };
+      });
+      expect(fit.scrolls).toBe(true);
+      expect(fit.right).toBeGreaterThanOrEqual(3);
+      expect(fit.bottom).toBeGreaterThanOrEqual(3);
+      expect(fit.overflow).toBe(false);
+
+      // A focused card's ring (outline width plus offset) is whole on all four sides.
+      for (const which of ['first', 'last']) {
+        const focused = which === 'first' ? card : column.locator('.ticket-card').last();
+        await focused.focus();
+        await expect(focused).toHaveCSS('outline-style', 'solid');
+        const ring = await focused.evaluate((el, which) => {
+          el.scrollIntoView({ block: 'nearest' });
+          const col = el.closest('.board__column');
+          const style = getComputedStyle(el);
+          const box = col.getBoundingClientRect();
+          const rect = el.getBoundingClientRect();
+          const head = col.querySelector('.board__column-head').getBoundingClientRect();
+          return {
+            extent: parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset),
+            left: rect.left - (box.left + col.clientLeft),
+            right: box.left + col.clientLeft + col.clientWidth - rect.right,
+            top: rect.top - (which === 'first' ? head.bottom : box.top),
+            bottom: box.top + col.clientTop + col.clientHeight - rect.bottom,
+          };
+        }, which);
+        for (const side of ['left', 'right', 'top', 'bottom']) {
+          expect(ring[side], `${which} card ring, ${side}`).toBeGreaterThanOrEqual(ring.extent);
+        }
+      }
+
+      // The header and filter controls still show hover and open on the board ground.
+      await page.setViewportSize({ width: 1280, height: 720 });
+      for (const selector of ['.project-switch .picker__trigger', '.filter-menu > .menu__button', '.theme-menu > .menu__button']) {
+        await page.reload();
+        const ground = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+        const control = page.locator(selector);
+        await control.hover();
+        await expect(control, `${selector} hover`).not.toHaveCSS('background-color', ground);
+        await control.click();
+        await page.mouse.move(0, 0);
+        await expect(control, `${selector} open`).not.toHaveCSS('background-color', ground);
+        await expect(control, `${selector} open`).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+        await page.keyboard.press('Escape');
+      }
+      const hoverFills = await page.evaluate(() => {
+        const out = [];
+        for (const style of ['neutral', 'tandem', 'nord', 'gruvbox', 'solarized', 'catppuccin']) {
+          for (const theme of ['light', 'dark']) {
+            document.documentElement.setAttribute('data-style', style);
+            document.documentElement.setAttribute('data-theme', theme);
+            const tokens = getComputedStyle(document.documentElement);
+            out.push({ set: `${style} ${theme}`, fill: tokens.getPropertyValue('--sand').trim(), ground: tokens.getPropertyValue('--parchment').trim() });
+          }
+        }
+        return out;
+      });
+      for (const row of hoverFills) {
+        expect(row.fill, `${row.set} hover fill differs from the ground`).not.toBe(row.ground);
+      }
+
+      // Hover and selection darken the border and keep the shadow.
+      const resting = await card.evaluate((el) => getComputedStyle(el).borderTopColor);
+      await card.hover();
+      await expect(card).not.toHaveCSS('border-top-color', resting);
+      await expect(card).toHaveCSS('box-shadow', /3px 3px 0px 0px/);
+      // `?selected=` is how the board draws one card as current.
+      await page.mouse.move(0, 0);
+      await page.goto(`${srv.baseURL}/board?selected=${srv.ticket.id}`);
+      const current = page.locator('.ticket-card[aria-current="true"]');
+      await expect(current).toHaveCount(1);
+      await expect(current).not.toHaveCSS('border-top-color', resting);
+      await expect(current).toHaveCSS('box-shadow', /3px 3px 0px 0px/);
+
+      await testInfo.attach('end-state', {
+        body: await page.screenshot({ fullPage: true }),
+        contentType: 'image/png',
+      });
+    } finally {
+      await srv.stop();
+    }
+  });
 });
