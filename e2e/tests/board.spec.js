@@ -1279,4 +1279,45 @@ test.describe('Tandem serve browser suite', () => {
       await srv.stop();
     }
   });
+
+  test('28. Done column: six compact rows, Show N more survives a store change, a dragged row becomes a full card', async ({ page }, testInfo) => {
+    const srv = await startServer();
+    try {
+      const add = (title) =>
+        JSON.parse(srv.cli(['ticket', 'add', '--project', 'Tandem', '--title', title]));
+      for (let n = 1; n <= 8; n += 1) {
+        const ticket = add(`Shipped ${n}`);
+        srv.cli(['ticket', 'complete', '--id', ticket.ref]);
+      }
+      await page.goto(`${srv.baseURL}/board`);
+      const done = page.locator('.board__column[data-status="done"]');
+      await expect(done.locator('.ticket-card--compact')).toHaveCount(6);
+      await expect(done.locator('.board__column-count')).toHaveText('8');
+      const more = done.locator('.board__more');
+      await expect(more).toHaveText('Show 2 more');
+      await more.click();
+      await expect(done.locator('.ticket-card--compact')).toHaveCount(8);
+      await expect(done.locator('.board__more')).toHaveText('Show fewer');
+      await expect(page).toHaveURL(/done=all/);
+
+      // A store change redraws the root and the expanded state holds.
+      add('Another card');
+      await expect(page.locator('.ticket-card', { hasText: 'Another card' })).toBeVisible();
+      await expect(done.locator('.ticket-card--compact')).toHaveCount(8);
+
+      // A compact row dragged back to Ready is a full card there.
+      const ready = page.locator('.board__column[data-status="ready"]');
+      await done.locator('.ticket-card--compact').first().dragTo(ready);
+      const moved = ready.locator('.ticket-card:not(.ticket-card--compact)', { hasText: /Shipped/ });
+      await expect(moved).toHaveCount(1);
+      await expect(moved.locator('.ticket-card__footer')).toBeVisible();
+
+      await testInfo.attach('end-state', {
+        body: await page.screenshot({ fullPage: true }),
+        contentType: 'image/png',
+      });
+    } finally {
+      await srv.stop();
+    }
+  });
 });

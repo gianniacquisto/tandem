@@ -12533,3 +12533,93 @@ async fn board_card_wording_needs_you_waits_on_and_no_at() {
         "a done blocker does not count: {page}"
     );
 }
+
+/// TAN-994: the Done column draws six compact rows, newest first, then a link.
+fn done_board(count: usize) -> (Sandbox, Store, Vec<String>) {
+    let sandbox = Sandbox::new("board-done-cap");
+    let store = sandbox.store();
+    let board = Board::with_actor(store.clone(), Actor::Human);
+    board
+        .add_project("Main", None)
+        .expect("the project is added");
+    let mut ids = Vec::new();
+    for n in 1..=count {
+        let ticket = board
+            .add(
+                &format!("Finished {n}x"),
+                AddTicket {
+                    project: Some("Main"),
+                    ..AddTicket::default()
+                },
+            )
+            .expect("the ticket is added");
+        board
+            .complete(&ticket.id.to_string())
+            .expect("the ticket is completed");
+        ids.push(ticket.id.to_string());
+        // `completed_at` has a one second grain: keep the order strict.
+        std::thread::sleep(std::time::Duration::from_millis(1100));
+    }
+    (sandbox, store, ids)
+}
+
+fn compact_rows(page: &str) -> usize {
+    page.matches("ticket-card--compact\"").count()
+}
+
+#[tokio::test]
+async fn done_column_caps_at_six_newest_with_a_show_more_link() {
+    let _serial = ONE_AT_A_TIME.lock().await;
+    let (_sandbox, store, ids) = done_board(9);
+    let app = router(context(store.clone()));
+
+    let (_, _, page) = get(&app, "/board").await;
+    assert_eq!(compact_rows(&page), 6, "{page}");
+    for n in 4..=9 {
+        assert!(page.contains(&format!("Finished {n}x")), "{n}: {page}");
+    }
+    for n in 1..=3 {
+        assert!(!page.contains(&format!("Finished {n}x")), "{n}: {page}");
+    }
+    assert!(page.contains("Show 3 more"), "{page}");
+    assert!(page.contains("done=all"), "{page}");
+    assert!(
+        page.contains("board__column-count\">9<"),
+        "the header keeps the full count: {page}"
+    );
+
+    let (_, _, all) = get(&app, "/board?done=all").await;
+    assert_eq!(compact_rows(&all), 9, "{all}");
+    assert!(all.contains("Show fewer"), "{all}");
+    assert!(!all.contains("Show 3 more"), "{all}");
+    assert!(all.contains("board__column-count\">9<"), "{all}");
+
+    // Any other value is the collapsed default.
+    let (_, _, other) = get(&app, "/board?done=yes").await;
+    assert_eq!(compact_rows(&other), 6, "{other}");
+
+    // A search for two done tickets draws two and no link.
+    let (_, _, found) = get(&app, "/board?text=Finished+1x").await;
+    assert_eq!(compact_rows(&found), 1, "{found}");
+    assert!(!found.contains("Show "), "{found}");
+
+    // The selected ticket past the six is still drawn.
+    let uri = format!("/board?selected={}", ids[0]);
+    let (_, _, selected) = get(&app, &uri).await;
+    assert_eq!(compact_rows(&selected), 7, "{selected}");
+    assert!(selected.contains("Finished 1x"), "{selected}");
+    assert!(selected.contains("Show 2 more"), "{selected}");
+}
+
+#[tokio::test]
+async fn done_column_with_six_has_no_link() {
+    let _serial = ONE_AT_A_TIME.lock().await;
+    let (_sandbox, store, _) = done_board(6);
+    let app = router(context(store.clone()));
+    let (_, _, page) = get(&app, "/board").await;
+    assert_eq!(compact_rows(&page), 6, "{page}");
+    assert!(
+        !page.contains("Show 0") && !page.contains("board__more"),
+        "{page}"
+    );
+}

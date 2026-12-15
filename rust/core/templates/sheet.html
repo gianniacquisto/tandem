@@ -138,6 +138,7 @@
           {% for label in filters.labels %}<input type="hidden" name="board_label" value="{{ label }}">{% endfor %}
           <input type="hidden" name="board_assignee" value="{{ filters.assignee }}">
           <input type="hidden" name="board_text" value="{{ filters.text }}">
+          {% if filters.done_all %}<input type="hidden" name="board_done" value="all">{% endif %}
           <div class="sheet__addition">
             <label class="sheet__fact-label" for="sheet-comment-store">Add a comment</label>
             <textarea class="sheet__addition-store" id="sheet-comment-store" name="body" aria-label="Add a comment" rows="3" hidden>{{ comment_draft }}</textarea>

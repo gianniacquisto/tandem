@@ -6923,3 +6923,45 @@ div.relations__row {
   height: var(--space-control);
   font-size: 14px;
 }
+
+/* TAN-994: the Done column's compact rows and its Show N more link. */
+.ticket-card--compact {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: baseline;
+  gap: 8px;
+  padding: 4px 6px;
+  border: 0;
+  box-shadow: none;
+  background: transparent;
+}
+
+.ticket-card--compact:hover,
+.ticket-card--compact[aria-current="true"] {
+  background: var(--card);
+}
+
+.ticket-card--compact .ticket-card__ref {
+  color: var(--ink-dim);
+  font-size: var(--text-ui);
+}
+
+.ticket-card--compact .ticket-card__title {
+  color: var(--ink);
+  font-size: var(--text-ui);
+  font-weight: 400;
+  overflow-wrap: anywhere;
+}
+
+.board__more {
+  display: block;
+  padding: 6px;
+  color: var(--ink-dim);
+  font-size: var(--text-ui);
+  text-decoration: underline;
+}
+
+.board__more:hover,
+.board__more:focus-visible {
+  color: var(--ink);
+}

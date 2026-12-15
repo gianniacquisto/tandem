@@ -736,6 +736,7 @@ fn run_watch(store: Store, changes: broadcast::Sender<i64>, stop: Arc<AtomicBool
 
 /// One board request's filters, parsed from a GET query or a POST form. The
 /// raw strings are kept for the hidden inputs a write form carries back.
+#[derive(Clone)]
 struct Filters {
     project: String,
     /// The checked labels: none is any label, `" "` the unnamed default area,
@@ -745,6 +746,9 @@ struct Filters {
     assignee: String,
     text: String,
     selected: Option<String>,
+    /// `done=all` draws every done ticket; anything else is the collapsed
+    /// default of six compact rows (TAN-994).
+    done_all: bool,
 }
 
 impl Filters {
@@ -778,12 +782,16 @@ impl Filters {
             .get("selected")
             .filter(|value| !value.is_empty())
             .map(|value| (*value).clone());
+        let done_all = params
+            .get("done")
+            .is_some_and(|value| value.as_str() == "all");
         Self {
             project,
             labels,
             assignee,
             text,
             selected,
+            done_all,
         }
     }
 
@@ -832,6 +840,9 @@ impl Filters {
         if let Some(selected) = &self.selected {
             pairs.push(("selected", selected.clone()));
         }
+        if self.done_all {
+            pairs.push(("done", "all".to_string()));
+        }
         serde_urlencoded::to_string(&pairs).unwrap_or_default()
     }
 
@@ -839,6 +850,13 @@ impl Filters {
     /// re-fetch keep the filters the human set.
     fn url(&self) -> String {
         format!("/board?{}", self.query())
+    }
+
+    /// The board URL with the Done column expanded or collapsed.
+    fn url_with_done(&self, all: bool) -> String {
+        let mut other = self.clone();
+        other.done_all = all;
+        other.url()
     }
 }
 
