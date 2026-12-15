@@ -1,7 +1,7 @@
 name: Rust setup
 description: Warm the pinned toolchain, resolve the pin and restore the cargo and target cache.
 
-# One copy of the preamble every job in `rust.yml` and `release.yml` ran (CUT-32).
+# One copy of the preamble every job in `ci.yml` and `release.yml` ran (CUT-32).
 # `enabled: "false"` makes every step a no-op, so a job whose gates are skipped
 # on a pull request that touches no code still reports its required check name.
 

@@ -23,13 +23,13 @@ The installer line is a contract in two places: `README.md` and the release-note
 
 `main` usually holds unreleased work, so an automatic patch never tags `main`'s head. It is cut from the latest release tag and carries one Dependabot cargo update.
 
-**Trigger.** [`dependabot-auto-merge.yml`](../.github/workflows/dependabot-auto-merge.yml) enables auto-merge (a merge commit) on a Dependabot PR to `main` when its update type is semver patch or minor, and the required checks decide whether it merges. Once the `Rust` workflow ([`rust.yml`](../.github/workflows/rust.yml)) succeeds on a push to `main`, [`patch-release.yml`](../.github/workflows/patch-release.yml) looks up the pull request behind the commit, and goes on only when `dependabot[bot]` opened it from a `dependabot/cargo/` branch and every update Dependabot lists in its commit is semver patch or minor (`Scripts/patch-check.sh`). That holds whoever merged it: a major cargo PR that a person merges cuts nothing. Runs go one at a time and wait their turn (`queue: max`), so a later push to `main` does not replace a waiting one.
+**Trigger.** [`dependabot-auto-merge.yml`](../.github/workflows/dependabot-auto-merge.yml) enables auto-merge (a merge commit) on a Dependabot PR to `main` when its update type is semver patch or minor, and the required checks decide whether it merges. Once the `CI` workflow ([`ci.yml`](../.github/workflows/ci.yml)) succeeds on a push to `main`, [`patch-release.yml`](../.github/workflows/patch-release.yml) looks up the pull request behind the commit, and goes on only when `dependabot[bot]` opened it from a `dependabot/cargo/` branch and every update Dependabot lists in its commit is semver patch or minor (`Scripts/patch-check.sh`). That holds whoever merged it: a major cargo PR that a person merges cuts nothing. Runs go one at a time and wait their turn (`queue: max`), so a later push to `main` does not replace a waiting one.
 
 **What it does.**
 
 1. Takes the highest `vX.Y.Z` tag by semver order (`Scripts/next-patch.sh`) and creates `release/vX.Y.Z-run<run id>.<attempt>`, named for the next patch and the run, from it.
 2. Cherry-picks that PR's merge commit and nothing else, with `-x` so the release notes can name the source. When the cherry-pick does not apply, it applies the PR's `Cargo.toml` changes and regenerates `rust/Cargo.lock` for the bumped crates only.
-3. Pushes that branch and runs the full `rust.yml` gates on it. The branch is pushed before the gates run, because they check it out from origin.
+3. Pushes that branch and runs the full `ci.yml` gates on it. The branch is pushed before the gates run, because they check it out from origin.
 4. After green gates, pushes the tag `vX.Y.Z` on the branch head, and the Release workflow publishes it. [`patch-notes.yml`](../.github/workflows/patch-notes.yml) then rewrites that release's notes with `main`'s `Scripts/release-notes.sh`, because the Release run uses the older tree the patch was cut from.
 5. Opens a `Merge vX.Y.Z back into main` PR from `merge-back/vX.Y.Z`, set to auto-merge. It is a `-s ours` merge with an empty diff, so `main`'s tree does not change and the tag becomes an ancestor of `main`.
 6. After the release is published, `pin-plugin.yml` opens a `release/pin-plugin-X.Y.Z` PR that runs `Scripts/pin-plugin.sh X.Y.Z` and merges itself. It does so after every published release, a manual one included, and never moves the pin to a lower version.
@@ -38,7 +38,7 @@ The installer line is a contract in two places: `README.md` and the release-note
 
 - A semver-major or unknown update type is not auto-merged, and the `dependabot-auto-merge` run summary says so. A person who merges it gets no patch either: it ships with the next minor or major release.
 - A GitHub Actions update, or any merge that is not a Dependabot cargo PR, cuts nothing.
-- A red `rust.yml` run on `main` cuts nothing.
+- A red `ci.yml` run on `main` cuts nothing.
 - A merge that is already in a tag cuts nothing, so running it again is safe after a release.
 - A change that neither cherry-picks nor rebuilds its lock is skipped: no branch, no tag.
 
@@ -60,6 +60,6 @@ The App does the pushes and merges because a push made with `GITHUB_TOKEN` start
 
 ## Supply chain
 
-- **Audit.** The `deny` job in `rust.yml` runs `cargo deny check` (advisories, licences, bans, sources) against `rust/deny.toml` on every PR and push, and weekly on a schedule, so a new advisory against `Cargo.lock` is found without a push. A new unmaintained-crate notice that is only transitive goes into `ignore` in `deny.toml` with a reason; a vulnerability never does without a decision. Run it locally with `cargo install cargo-deny --locked` and `cargo deny check` in `rust/`.
+- **Audit.** The `deny` job in `ci.yml` runs `cargo deny check` (advisories, licences, bans, sources) against `rust/deny.toml` on every PR and push, and weekly on a schedule, so a new advisory against `Cargo.lock` is found without a push. A new unmaintained-crate notice that is only transitive goes into `ignore` in `deny.toml` with a reason; a vulnerability never does without a decision. Run it locally with `cargo install cargo-deny --locked` and `cargo deny check` in `rust/`.
 - **Pins.** Every `uses:` in `.github/workflows` names a full commit SHA with the version in a trailing comment (`rust/core/tests/ci_workflows.rs` enforces it). `.github/dependabot.yml` opens one weekly PR per ecosystem (`cargo` in `rust`, and `github-actions`) that moves them. A green patch or minor one merges itself and a major one waits for a person; a cargo merge then [cuts a patch release](#automatic-patch-releases).
 - **Checkouts** that do not push set `persist-credentials: false`.

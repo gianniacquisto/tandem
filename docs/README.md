@@ -27,6 +27,7 @@ Tandem is one binary, `tandem serve`, that gives you and your AI coding agents o
 | Reference | Covers |
 | --- | --- |
 | [Configuration](configuration.md) | Every environment variable, every `tandem serve` flag, defaults, precedence and exit codes |
+| [CI](ci.md) | Every CI job, its runner, its filter, and which checks `main` requires |
 | [CLI](cli.md) | Every `tandem-cli` verb and its flags, export and import, the remote target |
 | [MCP](mcp.md) | The connection, the call envelope, errors, and every tool with its parameters, generated from the server's own registry |
 | [HTTP API](http-api.md) | The routes for programs (`/health`, `/mcp`, `/events`, `/export`), authentication modes and the permissions of each credential |
