@@ -92,6 +92,7 @@ pub(super) struct FiltersView {
     pub(super) labels: Vec<String>,
     pub(super) assignee: String,
     pub(super) text: String,
+    pub(super) done_all: bool,
 }
 
 pub(super) struct ProjectOption {
@@ -146,7 +147,17 @@ struct ColumnView {
     label: &'static str,
     count: usize,
     cards: Vec<CardView>,
+    /// The Done column's link: "Show N more" or "Show fewer" (TAN-994).
+    more: Option<MoreLink>,
 }
+
+struct MoreLink {
+    text: String,
+    url: String,
+}
+
+/// The Done column draws this many compact rows until the human expands it.
+const DONE_CAP: usize = 6;
 
 struct CardView {
     id: String,
@@ -156,6 +167,7 @@ struct CardView {
     assignee: Option<AssigneeView>,
     blocked: Option<String>,
     selected: bool,
+    compact: bool,
 }
 
 struct LabelView {
@@ -443,29 +455,65 @@ fn render_board(
     // as Backlog (`Status::stored`). No visible ticket is left out of a column.
     let columns = Status::WORKFLOW
         .iter()
-        .map(|status| ColumnView {
-            status: status.as_str(),
-            label: status.display_name(),
-            count: shown
+        .map(|status| {
+            let mut tickets_in: Vec<&_> = shown
                 .iter()
                 .filter(|ticket| ticket.status == *status)
-                .count(),
-            cards: shown
-                .iter()
-                .filter(|ticket| ticket.status == *status)
-                .map(|ticket| CardView {
-                    id: ticket.id.to_string(),
-                    title: ticket.title.clone(),
-                    reference: ticket.reference.clone(),
-                    label: ticket.label.as_deref().map(|name| LabelView {
-                        name: name.to_string(),
-                        tone: label_tone(name),
-                    }),
-                    assignee: assignee_view(ticket.assignee.as_deref()),
-                    blocked: block_label(ticket),
-                    selected: filters.selected.as_deref() == Some(ticket.id.to_string().as_str()),
-                })
-                .collect(),
+                .collect();
+            let count = tickets_in.len();
+            let mut more = None;
+            let done = *status == Status::Done;
+            if done {
+                // Newest first; the sort is stable, so ties keep the order.
+                tickets_in.sort_by_key(|ticket| std::cmp::Reverse(ticket.completed_at));
+                if filters.done_all {
+                    if count > DONE_CAP {
+                        more = Some(MoreLink {
+                            text: "Show fewer".to_string(),
+                            url: filters.url_with_done(false),
+                        });
+                    }
+                } else if count > DONE_CAP {
+                    // The selected ticket is always drawn, even past the six.
+                    let selected = filters.selected.as_deref();
+                    let mut kept = 0;
+                    tickets_in.retain(|ticket| {
+                        let keep =
+                            kept < DONE_CAP || selected == Some(ticket.id.to_string().as_str());
+                        if kept < DONE_CAP {
+                            kept += 1;
+                        }
+                        keep
+                    });
+                    more = Some(MoreLink {
+                        text: format!("Show {} more", count - tickets_in.len()),
+                        url: filters.url_with_done(true),
+                    });
+                }
+            }
+            ColumnView {
+                status: status.as_str(),
+                label: status.display_name(),
+                count,
+                cards: tickets_in
+                    .into_iter()
+                    .map(|ticket| CardView {
+                        id: ticket.id.to_string(),
+                        title: ticket.title.clone(),
+                        reference: ticket.reference.clone(),
+                        label: ticket.label.as_deref().map(|name| LabelView {
+                            name: name.to_string(),
+                            tone: label_tone(name),
+                        }),
+                        assignee: assignee_view(ticket.assignee.as_deref()),
+                        blocked: block_label(ticket),
+                        selected: filters.selected.as_deref()
+                            == Some(ticket.id.to_string().as_str()),
+                        compact: done,
+                    })
+                    .collect(),
+                more,
+            }
         })
         .collect();
 
@@ -482,6 +530,7 @@ fn render_board(
             labels: filters.labels.clone(),
             assignee: filters.assignee.clone(),
             text: filters.text.clone(),
+            done_all: filters.done_all,
         },
         label_options,
         label_chip,

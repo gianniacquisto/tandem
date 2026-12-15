@@ -23,6 +23,7 @@
         hx-get="/board" hx-target="#board-root" hx-swap="outerHTML" hx-push-url="true"
         hx-trigger="change, submit" hx-sync="this:replace">
     <input type="hidden" name="project" value="{{ form.project }}">
+    {% if form.done_all %}<input type="hidden" name="done" value="all">{% endif %}
     <div class="search search--board">
       <svg class="search__icon" viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5 14 14"/></svg>
       <input class="search__input" type="search" name="text" value="{{ form.text }}"
@@ -79,6 +80,7 @@
         {% for label in form.labels %}<input type="hidden" name="label" value="{{ label }}">{% endfor %}
         <input type="hidden" name="assignee" value="{{ form.assignee }}">
         <input type="hidden" name="text" value="{{ form.text }}">
+        {% if form.done_all %}<input type="hidden" name="done" value="all">{% endif %}
         <input class="new-form__title" name="title" placeholder="Ticket title" aria-label="Ticket title" required{% if no_projects %} disabled{% endif %}>
         <select class="new-form__status" name="ticket_project" aria-label="Project" required{% if no_projects %} disabled{% endif %}>
           <option value=""{% if !project_chosen %} selected{% endif %}>Project</option>
@@ -129,8 +131,12 @@
       <ul class="board__cards">
         {% for card in column.cards %}
         <li role="none">
-          <a class="ticket-card" href="/tickets/{{ card.id }}?{{ board_query }}" data-ticket="{{ card.id }}"
+          <a class="ticket-card{% if card.compact %} ticket-card--compact{% endif %}" href="/tickets/{{ card.id }}?{{ board_query }}" data-ticket="{{ card.id }}"
              draggable="true" tabindex="0" aria-describedby="board-keyboard-hint"{% if card.selected %} aria-current="true"{% endif %}>
+            {% if card.compact %}
+            <span class="ticket-card__ref">{% if let Some(reference) = card.reference %}{{ reference }}{% endif %}</span>
+            <span class="ticket-card__title">{{ card.title }}</span>
+            {% else %}
             <span class="ticket-card__title">{{ card.title }}</span>
             <span class="ticket-card__footer">
               {% if let Some(label) = card.label %}
@@ -148,10 +154,15 @@
               <span class="ticket-card__blocked"><svg class="ticket-card__blocked-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="7" width="10" height="7" rx="1.5"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"/></svg>{{ blocked }}</span>
               {% endif %}
             </span>
+            {% endif %}
           </a>
         </li>
         {% endfor %}
       </ul>
+      {% if let Some(more) = column.more %}
+      <a class="board__more" href="{{ more.url }}"
+         hx-get="{{ more.url }}" hx-target="#board-root" hx-swap="outerHTML" hx-push-url="true">{{ more.text }}</a>
+      {% endif %}
     </section>
     {% endfor %}
   </div>

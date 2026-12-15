@@ -221,6 +221,7 @@ fn render_sheet(
             labels: filters.labels.clone(),
             assignee: filters.assignee.clone(),
             text: filters.text.clone(),
+            done_all: filters.done_all,
         },
         handle: sheet_handle(&ticket),
         project: ticket.project.clone(),
