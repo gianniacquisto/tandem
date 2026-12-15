@@ -217,6 +217,7 @@ fn assignee_view(assignee: Option<&str>) -> Option<AssigneeView> {
     })
 }
 
+/// The one message the board draws when there is nothing to draw.
 fn empty_view(
     tickets: &[Ticket],
     visible: usize,
