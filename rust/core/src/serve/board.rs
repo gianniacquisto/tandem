@@ -182,8 +182,10 @@ pub(super) fn label_tone(name: &str) -> &'static str {
     LABEL_TONES[(hash % LABEL_TONES.len() as u32) as usize]
 }
 
-/// The block's one-line mark: `Blocked, TAN-42` when exactly one open blocker
-/// has a ref to name, `Blocked` when it has none or there are several.
+/// The block's one-line mark: `waits on TAN-42` for one open blocker with a
+/// ref, `waits on TAN-42 and 2 more` for several (the first open blocker with a
+/// ref is named, the count is the rest), and `waits on another ticket` or
+/// `waits on 3 tickets` when no open blocker has a ref to name.
 fn block_label(ticket: &Ticket) -> Option<String> {
     if !ticket.blocked() {
         return None;
@@ -193,27 +195,28 @@ fn block_label(ticket: &Ticket) -> Option<String> {
         .iter()
         .filter(|block| block.status != Status::Done)
         .collect();
-    if open.len() != 1 {
-        return Some("Blocked".to_string());
-    }
-    match open[0].reference.as_deref() {
-        Some(reference) => Some(format!("Blocked, {reference}")),
-        None => Some("Blocked".to_string()),
-    }
+    let named = open.iter().find_map(|block| block.reference.as_deref());
+    Some(match (named, open.len()) {
+        (Some(reference), 0 | 1) => format!("waits on {reference}"),
+        (Some(reference), count) => format!("waits on {reference} and {} more", count - 1),
+        (None, 0 | 1) => "waits on another ticket".to_string(),
+        (None, count) => format!("waits on {count} tickets"),
+    })
 }
 
+/// The assignee a card shows: `Needs you` (the chip) for `human`, a member's
+/// name plain otherwise, with no `@`.
 fn assignee_view(assignee: Option<&str>) -> Option<AssigneeView> {
     assignee.map(|name| AssigneeView {
         label: if name == "human" {
-            "human".to_string()
+            "Needs you".to_string()
         } else {
-            format!("@{name}")
+            name.to_string()
         },
         human: name == "human",
     })
 }
 
-/// The one message the board draws when there is nothing to draw.
 fn empty_view(
     tickets: &[Ticket],
     visible: usize,
@@ -414,11 +417,7 @@ fn render_board(
         for name in names {
             options.push(AssigneeOption {
                 value: name.clone(),
-                label: if name == "human" {
-                    "human".to_string()
-                } else {
-                    format!("@{name}")
-                },
+                label: name.clone(),
                 selected: filters.assignee == name,
             });
         }
@@ -430,7 +429,7 @@ fn render_board(
         {
             options.push(AssigneeOption {
                 value: filters.assignee.clone(),
-                label: format!("@{}", filters.assignee),
+                label: filters.assignee.clone(),
                 selected: true,
             });
         }
@@ -837,4 +836,69 @@ pub(super) async fn move_ticket(
         }
     }
     render_response(&context, &filters, None, &headers, StatusCode::OK)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::domain::TicketBlock;
+    use uuid::Uuid;
+
+    fn blocker(reference: Option<&str>, status: Status) -> TicketBlock {
+        TicketBlock {
+            id: Uuid::new_v4(),
+            reference: reference.map(str::to_string),
+            title: "t".to_string(),
+            status,
+        }
+    }
+
+    fn with(blockers: Vec<TicketBlock>) -> Ticket {
+        let mut ticket = Ticket::new("x");
+        ticket.blocked_by = blockers;
+        ticket
+    }
+
+    #[test]
+    fn block_label_covers_one_several_unnamed_and_done() {
+        let open = Status::Ready;
+        assert_eq!(block_label(&with(vec![])), None);
+        assert_eq!(
+            block_label(&with(vec![blocker(Some("TAN-42"), open)])).as_deref(),
+            Some("waits on TAN-42")
+        );
+        assert_eq!(
+            block_label(&with(vec![
+                blocker(Some("TAN-42"), open),
+                blocker(Some("TAN-43"), open),
+                blocker(None, open),
+            ]))
+            .as_deref(),
+            Some("waits on TAN-42 and 2 more")
+        );
+        assert_eq!(
+            block_label(&with(vec![blocker(None, open)])).as_deref(),
+            Some("waits on another ticket")
+        );
+        assert_eq!(
+            block_label(&with(vec![blocker(None, open), blocker(None, open)])).as_deref(),
+            Some("waits on 2 tickets")
+        );
+        assert_eq!(
+            block_label(&with(vec![
+                blocker(Some("TAN-1"), Status::Done),
+                blocker(Some("TAN-42"), open),
+            ]))
+            .as_deref(),
+            Some("waits on TAN-42")
+        );
+    }
+
+    #[test]
+    fn assignee_view_names_human_and_plain_members() {
+        let human = assignee_view(Some("human")).expect("a view");
+        assert_eq!((human.label.as_str(), human.human), ("Needs you", true));
+        let agent = assignee_view(Some("builder")).expect("a view");
+        assert_eq!((agent.label.as_str(), agent.human), ("builder", false));
+    }
 }

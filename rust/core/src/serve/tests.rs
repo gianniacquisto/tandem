@@ -12478,3 +12478,58 @@ async fn admins_see_the_update_notice_and_members_neither_see_nor_dismiss_it() {
     assert_eq!(status, StatusCode::FORBIDDEN);
     assert!(!headers.contains_key(header::SET_COOKIE));
 }
+
+/// TAN-993: a `human` assignee reads "Needs you", an agent's name is plain with
+/// no "@", the assignee filter has no "@", and a blocked card says what it
+/// waits on, counting only the open blockers.
+#[tokio::test]
+async fn board_card_wording_needs_you_waits_on_and_no_at() {
+    let _serial = ONE_AT_A_TIME.lock().await;
+    let sandbox = Sandbox::new("card-wording");
+    let store = sandbox.store();
+    let board = setup_board(&store);
+    let alpha = by_title(&board, "Café alpha");
+    let beta = by_title(&board, "Beta one");
+    let one = board
+        .add(
+            "Second blocker",
+            AddTicket {
+                label: Some("alpha"),
+                ..AddTicket::default()
+            },
+        )
+        .expect("the ticket is added");
+    board
+        .block(&alpha.id.to_string(), &beta.id.to_string())
+        .expect("alpha waits on beta");
+    let app = router(context(store));
+
+    let (_, _, page) = get(&app, "/board?project=Alpha").await;
+    assert!(page.contains("Needs you"), "human reads Needs you: {page}");
+    assert!(page.contains(">builder<"), "an agent is plain: {page}");
+    assert!(!page.contains("@builder"), "no @ on the card: {page}");
+    assert!(!page.contains(">@"), "no @ in the filter: {page}");
+    let beta_ref = beta.reference.clone().expect("beta has a ref");
+    assert!(
+        page.contains(&format!("waits on {beta_ref}<")),
+        "one blocker names its ref: {page}"
+    );
+
+    board
+        .block(&alpha.id.to_string(), &one.id.to_string())
+        .expect("alpha waits on a second");
+    let (_, _, page) = get(&app, "/board?project=Alpha").await;
+    assert!(
+        page.contains(" and 1 more<"),
+        "two open blockers count the rest: {page}"
+    );
+
+    board
+        .complete(&one.id.to_string())
+        .expect("the second blocker completes");
+    let (_, _, page) = get(&app, "/board?project=Alpha").await;
+    assert!(
+        page.contains(&format!("waits on {beta_ref}<")),
+        "a done blocker does not count: {page}"
+    );
+}
