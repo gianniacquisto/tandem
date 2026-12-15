@@ -36,7 +36,7 @@ The plugin follows Tandem's releases, not `main`: the marketplace pins it to the
 
   The refresh alone is not enough: it moves Claude Code's copy of the marketplace to the new pin but leaves the installed plugin where it was (seen at v2.5.0). The reinstall fetches the plugin from the pinned tag. The new version loads in your next session.
 - **Or turn on auto-update.** Claude Code leaves it off for marketplaces outside Anthropic's own: run `/plugin`, open **Marketplaces**, select `tandem`, choose **Enable auto-update**. It runs once per session, within about ten minutes of your first message. Whether it moves an installed plugin to a new pin has not been observed yet; if the plugin stays behind, reinstall as above.
-- **The binary is yours to upgrade.** The plugin never touches it. At session start the plugin tells Claude when a newer release is out, with the reinstall command, and when the running `tandem serve` is a different version from the installed binary (restart it).
+- **The binary is yours to upgrade.** The plugin never touches it. At session start the plugin tells Claude when a newer release is out, with `tandem update` on macOS and Linux for an installed 3.3.0 or newer and the installer's `--reinstall` line otherwise (an older binary, or Windows), and when the running `tandem serve` is a different version from the installed binary (restart it).
 - The release check asks GitHub at most once a day and caches the answer in `~/.cache/tandem/latest-release`. Set `TANDEM_NO_UPDATE_CHECK=1` to turn it off.
 
 ## What it contains
