@@ -22,11 +22,11 @@ The names are the roster's: `examples/skills/tandem-team/SKILL.md`. The builder 
 
 ## Design
 
-`DESIGN.md` at the repo root is the reference for the default, neutral style, taken from [awesome-design-md](https://github.com/VoltAgent/awesome-design-md) (MIT). Read it before drawing a new screen or component. The board ships two palettes, `neutral` (the default) and `tandem`, each in light and dark, and `rust/core/src/serve/static/tokens.css` stays the source of truth for every colour, space and radius: the style follows `DESIGN.md` for look and feel, and where the two disagree on a value the tokens win. Its marketing-site parts (hero bands, pricing tiers) do not apply to the board.
+`DESIGN.md` at the repo root is the reference for the default, neutral style, taken from [awesome-design-md](https://github.com/VoltAgent/awesome-design-md) (MIT). Read it before drawing a new screen or component. The board ships six styles, `neutral` (the default), `tandem`, `nord`, `gruvbox`, `solarized` and `catppuccin`, each in light and dark (twelve sets), and `rust/core/src/serve/static/tokens.css` stays the source of truth for every colour, space and radius: the style follows `DESIGN.md` for look and feel, and where the two disagree on a value the tokens win. Its marketing-site parts (hero bands, pricing tiers) do not apply to the board.
 
 - **The UI**: Askama templates under `rust/core/templates/`, CSS and JS under `rust/core/src/serve/static/`. A ticket that touches either is a UI ticket.
-- **Tokens**: `--space-gutter`, `--space-row`, `--space-control`, `--space-label`, `--radius-card`, `--hairline`, and the colours. The four palettes are selected by `data-style` and `data-theme` on `<html>`, so a new token lands in all four sets with an AA check in each.
-- **A refine mock** links `tokens.css` and `app.css`, and is checked in all four palettes.
+- **Tokens**: `--space-gutter`, `--space-row`, `--space-control`, `--space-label`, `--radius-card`, `--hairline`, and the colours. The twelve sets (six styles, light and dark) are selected by `data-style` and `data-theme` on `<html>`, so a new token lands in every set with an AA check in each.
+- **A refine mock** links `tokens.css` and `app.css`, and is checked in all twelve sets.
 - **Markup contract**: `tandem.js` holds the key handlers, and it and the htmx swaps name the template ids and classes.
 - **Errors** reach the human through `rust/core/src/domain/error.rs` and the wire's `ErrorView`.
 - **No undo**: completing a ticket cannot be undone (ADR 0045), so it counts as a destructive act for the `ux` lens.
