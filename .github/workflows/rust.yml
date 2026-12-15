@@ -253,6 +253,14 @@ jobs:
         working-directory: ${{ github.workspace }}
         run: bash Scripts/test_dev.sh
 
+      - name: "Gate: the plugin session-start notice suite"
+        # TAN-972: the notice names `tandem update` for 3.3.0 or newer off
+        # Windows and the installer line otherwise; the suite runs the script
+        # against stub tandem, curl and uname, with no network.
+        if: needs.changes.outputs.code != 'false' && runner.os != 'Windows'
+        working-directory: ${{ github.workspace }}
+        run: bash Scripts/test_check_serve.sh
+
 
   contention:
     name: contention (windows-latest)
