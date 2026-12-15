@@ -1247,4 +1247,36 @@ test.describe('Tandem serve browser suite', () => {
       await srv.stop();
     }
   });
+
+  test('27. card wording: Needs you chip, waits on line with a lock, no "@" on agent names', async ({ page }, testInfo) => {
+    const srv = await startServer();
+    try {
+      const add = (title, extra = []) =>
+        JSON.parse(srv.cli(['ticket', 'add', '--project', 'Tandem', '--title', title, ...extra]));
+      add('Wants the human', ['--assignee', 'human']);
+      add('Agent owned', ['--assignee', 'builder']);
+      const blocker = add('The blocker');
+      const waiting = add('Waiting card');
+      srv.cli(['ticket', 'block', '--id', waiting.ref, '--on', blocker.ref]);
+      await page.goto(`${srv.baseURL}/board`);
+
+      const chip = page.locator('.ticket-card__assignee--human');
+      await expect(chip).toHaveText('Needs you');
+      await expect(page.locator('.ticket-card', { hasText: 'Agent owned' })).toContainText('builder');
+      await expect(page.locator('.ticket-card', { hasText: 'Agent owned' })).not.toContainText('@');
+
+      const line = page.locator('.ticket-card', { hasText: 'Waiting card' }).locator('.ticket-card__blocked');
+      await expect(line).toHaveText(`waits on ${blocker.ref}`);
+      await expect(line.locator('svg[aria-hidden="true"]')).toHaveCount(1);
+      await expect(line).toHaveCSS('font-weight', '400');
+      await expect(line).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+
+      await testInfo.attach('end-state', {
+        body: await page.screenshot({ fullPage: true }),
+        contentType: 'image/png',
+      });
+    } finally {
+      await srv.stop();
+    }
+  });
 });

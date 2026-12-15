@@ -3061,15 +3061,19 @@ body:has(.tickets--board) :is(.shell__header, .tickets__barwrap) .menu[open] > .
   height: 8px;
 }
 
+/* The blocked line: a dim lock and "waits on ...", no pill (TAN-993). */
 .ticket-card__blocked {
-  padding: 0 6px;
-  border: var(--hairline) solid var(--ember-deep);
-  border-radius: 999px;
-  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--ink-dim);
+  font-weight: 400;
 }
 
-.ticket-card__blocked::before {
-  content: "\26D4\FE0E ";
+.ticket-card__blocked-icon {
+  flex: none;
+  width: 11px;
+  height: 11px;
 }
 
 /* Add a card: one quiet plus per column; the input appears on click. */
@@ -3250,9 +3254,14 @@ body:has(.tickets--board) :is(.shell__header, .tickets__barwrap) .menu[open] > .
   color: var(--ink-dim);
 }
 
-.ticket-card__blocked,
+/* The Needs you chip: an ember wash on the card, its text pulled toward the ink
+ * so it stays at 4.5:1 or better in all twelve palette sets (TAN-993). */
 .ticket-card__assignee--human {
-  color: var(--ember-deep);
+  padding: 0 var(--space-chip);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--ember) 14%, var(--card));
+  color: color-mix(in srgb, var(--ember-deep) 50%, var(--ink));
+  font-weight: 600;
 }
 
 /* Second pass: the current tab, the filter button, column heads, the sheet's
@@ -3298,15 +3307,6 @@ html[data-style="catppuccin"][data-theme="light"] .board__column[data-status="do
 
 .board__column-count {
   margin-left: auto;
-}
-
-.ticket-card__blocked {
-  background: var(--wikilink-chip-broken);
-  border-color: transparent;
-}
-
-.ticket-card__blocked::before {
-  content: none;
 }
 
 .board__add-summary {
