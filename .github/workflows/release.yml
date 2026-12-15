@@ -239,6 +239,14 @@ jobs:
         shell: powershell
         run: ./Scripts/test_install.ps1 -Archive "dist\tandem-$($env:version)-${{ matrix.target }}.zip" -Version $env:version
 
+      - name: "Test: tandem update replaces a running tandem.exe from the zip just built"
+        if: needs.changes.outputs.code != 'false' && matrix.ext == 'zip'
+        # The only release-stamped Windows binary is this job's, and a dev build
+        # refuses to update, so the whole verb runs here: against a local release
+        # server on loopback, with a serve running from the binary it replaces.
+        shell: powershell
+        run: ./Scripts/test_update.ps1 -Archive "dist\tandem-$($env:version)-${{ matrix.target }}.zip" -Version $env:version
+
       - name: Upload the archive
         if: needs.changes.outputs.code != 'false'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

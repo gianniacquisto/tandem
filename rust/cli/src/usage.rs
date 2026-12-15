@@ -787,7 +787,7 @@ pub fn verb(name: &str) -> Option<&'static str> {
             "\n",
             "the old binary in place. --check only reports whether a newer release exists.",
             "\n",
-            "--version installs that release; an older one needs --force. macOS and Linux.",
+            "--version installs that release; an older one needs --force. macOS, Linux and Windows x86_64.",
         ),
         "import" => concat!(
             "tandem-cli import \u{2014} restore an archive into an empty home.",

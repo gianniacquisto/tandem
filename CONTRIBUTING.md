@@ -24,6 +24,10 @@ Apple silicon Mac or x86_64 Linux machine is only for shipped-binary work.
   Windows twin (user PATH, `%LOCALAPPDATA%\Programs\tandem`); its suite,
   `Scripts/test_install.ps1`, runs under Windows PowerShell 5.1 in the
   Windows build job of `release.yml` against the zip that job just packaged.
+  `Scripts/test_update.ps1` runs after it there and walks `tandem update`
+  replacing a running `tandem.exe` against a loopback release server: that
+  job holds the only release-stamped Windows binary, and a dev build refuses to
+  update.
 - Rust via [rustup](https://rustup.rs). The pin lives in
   [rust/rust-toolchain.toml](rust/rust-toolchain.toml) (currently 1.99.1 with
   the `rustfmt` and `clippy` components), so the right toolchain arrives on

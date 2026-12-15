@@ -27,3 +27,8 @@ tracing.workspace = true
 tracing-subscriber.workspace = true
 # The remote CLI's one POST per verb (ADR 0047).
 ureq.workspace = true
+
+[dev-dependencies]
+# `tests/update.rs` packs a release zip of the binary under test.
+sha2.workspace = true
+zip.workspace = true

@@ -90,3 +90,9 @@ ureq = { version = "3", default-features = false, features = ["rustls"] }
 # default miniz_oxide backend), so no system library joins the build.
 tar = { version = "0.4", default-features = false }
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+# `tandem update` on Windows (TAN-969): the release asset there is a `.zip`, and
+# the workspace had no reader. Deflate only, through `deflate-flate2` so it
+# reuses the `flate2` above (the feature named `deflate` also pulls in `zopfli`
+# and moves `flate2` to `zlib-rs`). Pure Rust, and built on every OS so the
+# archive tests run on all three runners.
+zip = { version = "9", default-features = false, features = ["deflate-flate2"] }

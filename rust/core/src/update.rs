@@ -11,10 +11,13 @@
 //!   requests an hour). `<base>` is `TANDEM_BASE_URL`, else the project's
 //!   releases page, the same name and default the installers read.
 //! - **The apply** downloads this platform's archive and `SHA256SUMS`, checks
-//!   the archive's own digest line, takes only the `tandem` member, writes it to
-//!   a temp file beside the target, runs it with `--version`, and only then
-//!   renames it over the target. Every failure before the rename removes the
-//!   temp file and leaves the target as it was.
+//!   the archive's own digest line, takes only the `tandem` member (`tandem.exe`
+//!   in the Windows `.zip`), writes it to a temp file beside the target, runs it
+//!   with `--version`, and only then puts it in place. Every failure before that
+//!   removes the temp file and leaves the target as it was. Unix puts it in place
+//!   with one atomic rename; Windows will not overwrite a running `.exe`, so it
+//!   renames the target aside to `<name>.<nonce>.old` first and the next
+//!   `tandem update` sweeps those leftovers ([`sweep_leftovers`]).
 //! - **The notice** is a pure decision over the cached answer
 //!   (`<home>/update-check.json`), the running version, the clock and the
 //!   suppressions, so the CLI only gathers the facts and prints the line.
@@ -118,10 +121,12 @@ pub fn base_url(variable: Option<&str>) -> String {
 }
 
 /// The archive suffix for an OS and architecture as Rust names them
-/// (`std::env::consts`), mapped the way `install.sh` maps `uname`. Windows and
-/// every other pair have no `.tar.gz` and answer `None`.
+/// (`std::env::consts`), mapped the way `install.sh` and `install.ps1` map
+/// them. A pair with no release archive (Windows on ARM, the BSDs) answers
+/// `None`.
 pub fn platform(os: &str, arch: &str) -> Option<&'static str> {
     match (os, arch) {
+        ("windows", "x86_64") => Some("windows-x86_64"),
         ("macos", "aarch64") => Some("darwin-arm64"),
         ("macos", "x86_64") => Some("darwin-x86_64"),
         ("linux", "x86_64") => Some("linux-x86_64"),
@@ -130,15 +135,47 @@ pub fn platform(os: &str, arch: &str) -> Option<&'static str> {
     }
 }
 
+/// Whether `platform` is a Windows one: its archive is a `.zip` and its binary
+/// is `tandem.exe`. The platform passed in decides this, not the OS this code
+/// was compiled for, so the archive rules are testable on every runner.
+fn is_windows(platform: &str) -> bool {
+    platform.starts_with("windows-")
+}
+
 /// The release asset name, as `Scripts/stage-release-assets.sh` publishes it.
 pub fn archive_name(version: Version, platform: &str) -> String {
-    format!("tandem-{version}-{platform}.tar.gz")
+    let extension = if is_windows(platform) {
+        "zip"
+    } else {
+        "tar.gz"
+    };
+    format!("tandem-{version}-{platform}.{extension}")
+}
+
+/// The one member of a release archive that is the binary.
+fn member_name(platform: &str) -> &'static str {
+    if is_windows(platform) {
+        "tandem.exe"
+    } else {
+        "tandem"
+    }
+}
+
+/// A path as a person reads it: the `\\?\` prefix `canonicalize` puts on a
+/// Windows path is dropped.
+pub fn display_path(path: &Path) -> String {
+    let text = path.display().to_string();
+    match text.strip_prefix(r"\\?\") {
+        Some(rest) if !rest.starts_with("UNC\\") => rest.to_string(),
+        _ => text,
+    }
 }
 
 // MARK: - Failures
 
-/// Why an update did not happen. Each carries the detail its message names;
-/// none of them has touched the installed binary.
+/// Why an update did not happen. Each carries the detail its message names.
+/// Only [`UpdateError::Write`] can follow a change beside the target, and it
+/// names where the old binary is when the way back failed too.
 #[derive(Debug)]
 pub enum UpdateError {
     /// `<base>/latest` did not lead to a release tag.
@@ -151,12 +188,14 @@ pub enum UpdateError {
     DigestMalformed(String),
     /// The archive's bytes do not match its line.
     DigestMismatch(String),
-    /// The archive is unreadable, or its `tandem` member is missing, doubled,
-    /// not a regular file, or beside a member with an unsafe path.
+    /// The archive is unreadable or encrypted, or its binary member (`tandem`,
+    /// `tandem.exe` in a zip) is missing, doubled, not a regular file, or
+    /// beside a member with an unsafe path.
     Archive(String),
     /// The new binary did not answer `--version` with the target.
     SmokeTest(String),
-    /// The temp file or the rename failed.
+    /// The temp file or a rename failed. On Windows a failure after the target
+    /// was renamed aside says whether the old binary is back, or where it is.
     Write(String),
 }
 
@@ -217,9 +256,11 @@ pub fn latest(base: &str, timeout: Duration) -> Result<Version, UpdateError> {
 /// Replace `target` with release `version` for `platform`, from `base`.
 ///
 /// The order is the contract: download, verify the digest, unpack the one
-/// member, write it beside the target, smoke-test it, rename. Nothing is written
-/// beside the target before the digest has matched, and the target is touched
-/// only by the final rename.
+/// member, write it beside the target, smoke-test it, put it in place. Nothing
+/// is written beside the target before the digest has matched, and the target is
+/// touched only by the last step: one rename on Unix, and on Windows a rename of
+/// the target aside followed by a rename of the new file into its name, undone
+/// if the second fails.
 pub fn apply(
     base: &str,
     version: Version,
@@ -231,7 +272,7 @@ pub fn apply(
     let sums = download(&format!("{folder}/SHA256SUMS"), SUMS_CAP)?;
     let archive = download(&format!("{folder}/{name}"), ARCHIVE_CAP)?;
     verify(&String::from_utf8_lossy(&sums), &name, &archive)?;
-    let binary = extract(&archive)?;
+    let binary = extract(&archive, platform)?;
     install(&binary, version, target)
 }
 
@@ -281,11 +322,20 @@ fn verify(sums: &str, name: &str, archive: &[u8]) -> Result<(), UpdateError> {
     Ok(())
 }
 
-/// The bytes of the archive's one `tandem` member. The archive's paths never
+/// The bytes of the archive's one binary member. The archive's paths never
 /// name a destination: the member is read into memory and the caller decides
 /// where it goes. A member with an absolute or `..` path is a malformed
-/// archive and refuses the whole of it, as does a second `tandem`.
-fn extract(archive: &[u8]) -> Result<Vec<u8>, UpdateError> {
+/// archive and refuses the whole of it, as does a second binary.
+fn extract(archive: &[u8], platform: &str) -> Result<Vec<u8>, UpdateError> {
+    if is_windows(platform) {
+        extract_zip(archive, member_name(platform))
+    } else {
+        extract_tar(archive, member_name(platform))
+    }
+}
+
+/// `member` from a `.tar.gz`.
+fn extract_tar(archive: &[u8], member: &str) -> Result<Vec<u8>, UpdateError> {
     let unreadable = |error: io::Error| UpdateError::Archive(error.to_string());
     let mut reader = tar::Archive::new(GzDecoder::new(archive));
     let mut found: Option<Vec<u8>> = None;
@@ -301,32 +351,93 @@ fn extract(archive: &[u8]) -> Result<Vec<u8>, UpdateError> {
                 path.display()
             )));
         }
-        if path != Path::new("tandem") {
+        if path != Path::new(member) {
             continue;
         }
         if found.is_some() {
-            return Err(UpdateError::Archive(
-                "it carries more than one `tandem`".to_string(),
-            ));
+            return Err(UpdateError::Archive(format!(
+                "it carries more than one `{member}`"
+            )));
         }
         if entry.header().entry_type() != tar::EntryType::Regular {
-            return Err(UpdateError::Archive(
-                "its `tandem` is not a regular file".to_string(),
-            ));
+            return Err(UpdateError::Archive(format!(
+                "its `{member}` is not a regular file"
+            )));
         }
-        let mut bytes = Vec::new();
-        (&mut entry)
-            .take(ARCHIVE_CAP + 1)
-            .read_to_end(&mut bytes)
-            .map_err(unreadable)?;
-        if bytes.len() as u64 > ARCHIVE_CAP {
-            return Err(UpdateError::Archive(
-                "its `tandem` is too large".to_string(),
-            ));
-        }
-        found = Some(bytes);
+        found = Some(read_capped(&mut entry, member)?);
     }
-    found.ok_or_else(|| UpdateError::Archive("it carries no `tandem`".to_string()))
+    found.ok_or_else(|| UpdateError::Archive(format!("it carries no `{member}`")))
+}
+
+/// `member` from a `.zip`, under the tar reader's rules: exactly one regular
+/// member by exact name, any unsafe path in the archive refuses all of it, and
+/// the size is capped by the bytes read, never by what a header claims.
+fn extract_zip(archive: &[u8], member: &str) -> Result<Vec<u8>, UpdateError> {
+    let unreadable = |error: zip::result::ZipError| UpdateError::Archive(error.to_string());
+    let mut reader = zip::ZipArchive::new(io::Cursor::new(archive)).map_err(unreadable)?;
+    // The reader keys its entries by name, so a second `tandem.exe` would be
+    // hidden behind the first; it reports that it saw one.
+    if reader.has_duplicate_names() {
+        return Err(UpdateError::Archive(
+            "it lists the same name more than once".to_string(),
+        ));
+    }
+    let mut found: Option<Vec<u8>> = None;
+    for index in 0..reader.len() {
+        let mut entry = reader.by_index(index).map_err(unreadable)?;
+        let name = entry.name().map_err(unreadable)?.into_owned();
+        if !safe_zip_name(&name) {
+            return Err(UpdateError::Archive(format!(
+                "a member has an unsafe path: {name}"
+            )));
+        }
+        if entry.encrypted() {
+            return Err(UpdateError::Archive(format!("`{name}` is encrypted")));
+        }
+        // A directory entry is `<name>/`: it still is not the binary.
+        if name.trim_end_matches('/') != member {
+            continue;
+        }
+        if found.is_some() {
+            return Err(UpdateError::Archive(format!(
+                "it carries more than one `{member}`"
+            )));
+        }
+        if name != member || !entry.is_file() {
+            return Err(UpdateError::Archive(format!(
+                "its `{member}` is not a regular file"
+            )));
+        }
+        found = Some(read_capped(&mut entry, member)?);
+    }
+    found.ok_or_else(|| UpdateError::Archive(format!("it carries no `{member}`")))
+}
+
+/// Whether a zip member's name stays inside the archive's own folder: relative,
+/// no empty, `.` or `..` part, and nothing a Windows path reads as a drive, a
+/// stream or a separator (`\`, `:`).
+fn safe_zip_name(name: &str) -> bool {
+    !name.is_empty()
+        && !name.starts_with('/')
+        && !name.contains(['\\', ':', '\0'])
+        && name
+            .trim_end_matches('/')
+            .split('/')
+            .all(|part| !part.is_empty() && part != "." && part != "..")
+}
+
+/// All of `source`, refusing more than [`ARCHIVE_CAP`] bytes: the cap counts
+/// what is read, not what a header says.
+fn read_capped(source: &mut impl Read, member: &str) -> Result<Vec<u8>, UpdateError> {
+    let mut bytes = Vec::new();
+    source
+        .take(ARCHIVE_CAP + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|error| UpdateError::Archive(error.to_string()))?;
+    if bytes.len() as u64 > ARCHIVE_CAP {
+        return Err(UpdateError::Archive(format!("its `{member}` is too large")));
+    }
+    Ok(bytes)
 }
 
 /// Removes the temp file when dropped, unless the rename consumed it.
@@ -343,8 +454,9 @@ impl Drop for TempFile {
     }
 }
 
-/// Write `binary` to a temp file beside `target`, smoke-test it, and rename it
-/// over `target`.
+/// Write `binary` to a temp file beside `target`, smoke-test it, and put it in
+/// place: one rename on Unix, and on Windows the rename-aside of
+/// [`replace_aside`].
 fn install(binary: &[u8], version: Version, target: &Path) -> Result<(), UpdateError> {
     let directory = target
         .parent()
@@ -357,10 +469,126 @@ fn install(binary: &[u8], version: Version, target: &Path) -> Result<(), UpdateE
     })();
     written.map_err(|error| UpdateError::Write(format!("{}: {error}", temp.path.display())))?;
     smoke_test(&temp.path, version)?;
-    fs::rename(&temp.path, target)
-        .map_err(|error| UpdateError::Write(format!("{}: {error}", target.display())))?;
+    if cfg!(windows) {
+        replace_aside(&temp.path, target, &retry_rename)?;
+    } else {
+        fs::rename(&temp.path, target)
+            .map_err(|error| UpdateError::Write(format!("{}: {error}", target.display())))?;
+    }
     temp.armed = false;
     Ok(())
+}
+
+/// The move [`replace_aside`] does its three renames with.
+type Rename<'a> = &'a dyn Fn(&Path, &Path) -> io::Result<()>;
+
+/// Put `new` at `target` when `target` may be a running executable, which
+/// Windows will not overwrite but will rename: the target moves to
+/// `<name>.<nonce>.old` beside it, then `new` moves to the target's name. The
+/// nonce is fresh each time, so an old file a running `tandem serve` still holds
+/// never blocks the next update.
+///
+/// If the second move fails the old file is moved back and the failure
+/// reported; if that fails too, the error names where the old binary is. If the
+/// first move fails nothing changed.
+fn replace_aside(new: &Path, target: &Path, rename: Rename<'_>) -> Result<(), UpdateError> {
+    let name = target
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .ok_or_else(|| UpdateError::Write(format!("{} has no file name", target.display())))?;
+    let aside = target.with_file_name(aside_name(&name, &nonce()));
+    rename(target, &aside)
+        .map_err(|error| UpdateError::Write(format!("{}: {error}", target.display())))?;
+    let Err(error) = rename(new, target) else {
+        return Ok(());
+    };
+    Err(UpdateError::Write(match rename(&aside, target) {
+        Ok(()) => format!(
+            "{}: {error}; the old binary is back in place",
+            target.display()
+        ),
+        Err(back) => format!(
+            "{}: {error}; and putting the old binary back failed ({back}), so it is at {}",
+            target.display(),
+            aside.display()
+        ),
+    }))
+}
+
+/// `fs::rename`, retried while another process holds either file.
+fn retry_rename(from: &Path, to: &Path) -> io::Result<()> {
+    retry_busy(|| fs::rename(from, to))
+}
+
+/// The leftover a replace writes: `<binary name>.<nonce>.old`.
+fn aside_name(binary: &str, nonce: &str) -> String {
+    format!("{binary}.{nonce}.old")
+}
+
+/// Whether `candidate` is exactly the shape [`aside_name`] writes for `binary`:
+/// `<binary name>.<16 lowercase hex>.old`, and nothing near it.
+fn is_leftover(binary: &str, candidate: &str) -> bool {
+    candidate
+        .strip_prefix(binary)
+        .and_then(|rest| rest.strip_prefix('.'))
+        .and_then(|rest| rest.strip_suffix(".old"))
+        .is_some_and(|nonce| {
+            nonce.len() == 16
+                && nonce
+                    .bytes()
+                    .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+        })
+}
+
+/// Delete the leftovers earlier Windows updates renamed aside from `binary`:
+/// regular files in its folder named `<binary name>.<nonce>.old`. One a running
+/// process still holds will not delete; it stays for the next run. Every failure
+/// is silent, because a sweep never decides whether an update goes ahead.
+pub fn sweep_leftovers(binary: &Path) {
+    let (Some(directory), Some(name)) = (binary.parent(), binary.file_name()) else {
+        return;
+    };
+    let name = name.to_string_lossy();
+    let Ok(entries) = fs::read_dir(directory) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let candidate = entry.file_name();
+        let is_file = entry.file_type().is_ok_and(|kind| kind.is_file());
+        if is_file && is_leftover(&name, &candidate.to_string_lossy()) {
+            let _ = fs::remove_file(entry.path());
+        }
+    }
+}
+
+/// 16 lowercase hex digits from the system's randomness.
+fn nonce() -> String {
+    let mut bytes = [0u8; 8];
+    let _ = getrandom::fill(&mut bytes);
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+/// Whether an error is the other process's hold on a file, which a moment
+/// resolves: "text file busy" on Unix, a sharing violation (OS error 32) on
+/// Windows, where a scanner can hold a file it has just seen.
+fn is_busy(error: &io::Error) -> bool {
+    error.kind() == io::ErrorKind::ExecutableFileBusy
+        || (cfg!(windows) && error.raw_os_error() == Some(32))
+}
+
+/// Run `operation`, again after a short wait while it fails busy, up to twenty
+/// more times.
+fn retry_busy<T>(mut operation: impl FnMut() -> io::Result<T>) -> io::Result<T> {
+    let mut attempts = 0;
+    loop {
+        match operation() {
+            Err(error) if is_busy(&error) && attempts < 20 => {
+                attempts += 1;
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            outcome => return outcome,
+        }
+    }
 }
 
 /// A new, empty, executable file in `directory`, named so it cannot collide
@@ -368,12 +596,12 @@ fn install(binary: &[u8], version: Version, target: &Path) -> Result<(), UpdateE
 fn create_temp(directory: &Path) -> Result<TempFile, UpdateError> {
     let mut last = None;
     for attempt in 0..16u32 {
-        let mut nonce = [0u8; 8];
-        let _ = getrandom::fill(&mut nonce);
-        let nonce: String = nonce.iter().map(|byte| format!("{byte:02x}")).collect();
+        // Windows runs a file by its suffix, and the smoke test runs this one.
+        let suffix = if cfg!(windows) { ".exe" } else { "" };
         let path = directory.join(format!(
-            ".tandem-update-{}-{attempt}-{nonce}",
-            std::process::id()
+            ".tandem-update-{}-{attempt}-{}{suffix}",
+            std::process::id(),
+            nonce()
         ));
         let mut options = fs::OpenOptions::new();
         options.write(true).create_new(true);
@@ -417,25 +645,17 @@ fn create_temp(directory: &Path) -> Result<TempFile, UpdateError> {
 /// `tandem <version>`.
 fn smoke_test(path: &Path, version: Version) -> Result<(), UpdateError> {
     let want = format!("tandem {version}");
-    let mut attempts = 0;
-    let output = loop {
-        let run = Command::new(path)
+    // Another thread of this process may hold the fresh file open for the
+    // instant between its fork and exec ("text file busy"), and a scanner may
+    // hold it on Windows; a moment later the exec goes through.
+    let output = retry_busy(|| {
+        Command::new(path)
             .arg("--version")
             .env(NO_CHECK_VARIABLE, "1")
             .stdin(Stdio::null())
-            .output();
-        match run {
-            // Another thread of this process may hold the fresh file open for
-            // the instant between its fork and exec ("text file busy"); a
-            // moment later the exec goes through.
-            Err(error) if error.kind() == io::ErrorKind::ExecutableFileBusy && attempts < 20 => {
-                attempts += 1;
-                std::thread::sleep(Duration::from_millis(50));
-            }
-            Err(error) => return Err(UpdateError::SmokeTest(error.to_string())),
-            Ok(output) => break output,
-        }
-    };
+            .output()
+    })
+    .map_err(|error| UpdateError::SmokeTest(error.to_string()))?;
     let answered = String::from_utf8_lossy(&output.stdout).trim().to_string();
     if output.status.success() && answered == want {
         return Ok(());
