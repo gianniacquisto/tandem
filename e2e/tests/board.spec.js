@@ -975,6 +975,45 @@ test.describe('Tandem serve browser suite', () => {
     }
   });
 
+  test('24. the sign-in notice reads at AA on its banner in the tandem dark and light palettes', async ({ page }, testInfo) => {
+    const srv = await startServer({ token: true });
+    try {
+      // The theme picker keeps its choice in localStorage; theme.js applies it on load.
+      await page.goto(`${srv.baseURL}/login?notice=signed-out`);
+      for (const theme of ['light', 'dark']) {
+        await page.evaluate((appearance) => {
+          localStorage.setItem('tandem.style', 'tandem');
+          localStorage.setItem('tandem.appearance', appearance);
+        }, theme);
+        await page.reload();
+        await expect(page.locator('html')).toHaveAttribute('data-style', 'tandem');
+        await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+        const notice = page.locator('.banner--notice');
+        await expect(notice).toHaveText('You are signed out.');
+        const ratio = await notice.evaluate((node) => {
+          const lum = (rgb) => {
+            const c = rgb.match(/[\d.]+/g).slice(0, 3).map((v) => {
+              const x = Number(v) / 255;
+              return x <= 0.03928 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4);
+            });
+            return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+          };
+          const style = getComputedStyle(node);
+          const [a, b] = [lum(style.color), lum(style.backgroundColor)].sort((x, y) => y - x);
+          return (a + 0.05) / (b + 0.05);
+        });
+        expect(ratio, `tandem ${theme} notice contrast`).toBeGreaterThanOrEqual(4.5);
+      }
+
+      await testInfo.attach('end-state', {
+        body: await page.screenshot({ fullPage: true }),
+        contentType: 'image/png',
+      });
+    } finally {
+      await srv.stop();
+    }
+  });
+
   test('23. notes tabs are one width, the close buttons line up, a long name is cut and carousels on hover, and many tabs scroll', async ({ page }, testInfo) => {
     const srv = await startServer();
     try {
