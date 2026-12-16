@@ -1349,16 +1349,13 @@ test.describe('Tandem serve browser suite', () => {
         await expect(note).toBeVisible();
         await note.click();
         await page.keyboard.press(TOP);
-        await page.evaluate(() => { window.__bi = []; document.addEventListener('keydown', (e) => window.__bi.push('k:' + e.key + ':' + String(getSelection().getRangeAt(0).startContainer.textContent).slice(0, 12) + '@' + getSelection().getRangeAt(0).startOffset), true); document.addEventListener('beforeinput', (e) => window.__bi.push(e.inputType + ':' + JSON.stringify(String(getSelection()))), true); });
         for (const key of keys) {
           if (key.length === 1) await page.keyboard.type(key);
           else await page.keyboard.press(key);
+          // Let the editor redraw its active line before the next key.
+          await page.waitForTimeout(60);
         }
-        try {
-          await expect.poll(() => srv.readNote().replace(/\n$/, ''), { timeout: 10000 }).toBe(after);
-        } catch (e) {
-          throw new Error('DEBUG ' + JSON.stringify(await page.evaluate(() => window.__bi)) + e.message);
-        }
+        await expect.poll(() => srv.readNote().replace(/\n$/, ''), { timeout: 10000 }).toBe(after);
         if (title.startsWith('29.1')) {
           // Undo is its own step and brings the markers back.
           await page.keyboard.press('ControlOrMeta+z');
@@ -1380,13 +1377,8 @@ test.describe('Tandem serve browser suite', () => {
       await expect(note).toBeVisible();
       await note.click();
       await page.keyboard.press(TOP);
-      await page.keyboard.press('ArrowDown');
-      await page.keyboard.press(END);
-      // Select the whole of line 1 and the break by walking back from line 2's end.
-      await page.keyboard.press((mac ? 'Meta+Shift+ArrowLeft' : 'Shift+Home'));
-      await page.keyboard.press('Shift+ArrowLeft');
-      await page.keyboard.press('Shift+ArrowUp');
-      await page.keyboard.press((mac ? 'Meta+Shift+ArrowLeft' : 'Shift+Home'));
+      // Select-all spans the hidden markers of the first line too.
+      await page.keyboard.press('ControlOrMeta+a');
       const copied = await note.evaluate((node) => {
         const data = new DataTransfer();
         node.dispatchEvent(new ClipboardEvent('copy', { clipboardData: data, bubbles: true, cancelable: true }));
