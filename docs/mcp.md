@@ -128,7 +128,7 @@ Read-only.
 | `limit` | integer | no | at most this many rows from the top; total reports the matches when cut; 0 returns no rows and the total |
 | `project` | string | no | a project name |
 | `status` | string | no | comma-separated values, e.g. ready,in-progress |
-| `text` | string | no | a case- and accent-insensitive substring of the title or description |
+| `text` | string | no | a case- and accent-insensitive substring of the title or description, or the ticket's ref (TAN-42) or number |
 
 #### `ticket_show`
 

@@ -90,7 +90,7 @@ tandem-cli ticket list [--filter open|done|all] [--status <value[,value]>]
 | `--assignee` | any | An exact name, `self`, or `""` for unassigned tickets. |
 | `--project` | any | Only this project's tickets. |
 | `--label` | any | Only this label's tickets, or `""` for tickets with no label. |
-| `--text` | none | A substring of the title or description, ignoring case and accents. |
+| `--text` | none | A substring of the title or description, ignoring case and accents, or a ticket's ref (`TAN-42`, any case) or number (`42`, within `--project` when set). |
 | `--archived` | off | Alone, lists the archive instead. With another filter, adds archived tickets to it. |
 | `--blocked` | off | Only tickets waiting on an open blocker. Combines with every other flag. |
 

@@ -111,7 +111,7 @@
   {% if let Some(empty) = empty %}
   <div class="empty{% if empty.hero %} empty--hero{% endif %}">
     <p class="empty__title">{{ empty.title }}</p>
-    <p class="empty__subtitle">{{ empty.subtitle }}</p>
+    <p class="empty__subtitle">{% if let Some((reference, url)) = empty.open %}<a href="{{ url }}">Open {{ reference }}</a>{% else %}{{ empty.subtitle }}{% endif %}</p>
   </div>
   {% endif %}
 
