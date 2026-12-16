@@ -1,4 +1,4 @@
-# `cargo deny check`, the supply-chain gate in `.github/workflows/rust.yml`
+# `cargo deny check`, the supply-chain gate in `.github/workflows/ci.yml`
 # (CUT-33): a published advisory against anything in `Cargo.lock` fails the
 # `deny` job, which also runs weekly with no push. Third-party licences are
 # checked against a permissive list; the two workspace crates are AGPL-3.0-only

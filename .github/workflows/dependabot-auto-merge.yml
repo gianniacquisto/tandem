@@ -2,7 +2,7 @@ name: dependabot-auto-merge
 
 # Auto-merge a green patch or minor Dependabot PR. The merge is enabled with a
 # GitHub App token, not GITHUB_TOKEN: a merge done under GITHUB_TOKEN starts no
-# workflow, so rust.yml would never run on main after it. The required checks
+# workflow, so ci.yml would never run on main after it. The required checks
 # on main are the gate. This job never checks out PR code.
 
 on:

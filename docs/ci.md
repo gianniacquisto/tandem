@@ -1,0 +1,43 @@
+# CI
+
+Two workflows run the checks and the release. [`ci.yml`](../.github/workflows/ci.yml) (`CI`) runs on every pull request, on every push to `main`, weekly for `deny`, and when `patch-release.yml` calls it on a release branch. [`release.yml`](../.github/workflows/release.yml) builds, verifies, attests and publishes the archives; [releasing.md](releasing.md) describes it.
+
+## CI jobs
+
+| Job | Runner | What it runs | Filter | Required |
+| --- | --- | --- | --- | --- |
+| `changes` | ubuntu | Prints the `code` and `platform` answers and the `e2e` answer from `Scripts/changed-paths.sh` | none | no |
+| `deny` | ubuntu | `cargo deny check` (advisories, licences, bans, sources) | none, also weekly | no |
+| `fmt` | ubuntu | `cargo fmt --check` | `code` | yes |
+| `clippy (<os>)` | macos, ubuntu, windows | `cargo clippy -D warnings` | `code` on Ubuntu, `platform` elsewhere | yes, all three |
+| `test (<os>)` | macos, ubuntu, windows | `cargo test` and nothing else | `code` on Ubuntu, `platform` elsewhere | yes, all three |
+| `repo-checks` | ubuntu | The retired-path scan, the em-dash check and its test, the installer and stager suite, the dev-script suite, the plugin notice suite | none | yes, after the admin step below |
+| `contention (windows-latest)` | windows | Four store cases that flaked on this runner, ten times each | `platform` | yes, until the test suite review decides |
+| `e2e` | ubuntu | The Playwright browser suite in Chromium, Firefox and WebKit, with the report uploaded | `e2e` | yes, after the admin step below |
+
+`release.yml`'s required check, `release`, is unchanged here.
+
+## Filters
+
+`changes` runs `Scripts/changed-paths.sh` once per filter. On a pull request it diffs the merge commit against its first parent and prints `false` only when every changed file is on that filter's list. Any doubt (a push, no parent, an empty diff, a script that prints nothing) runs the gates, so a filter only skips work it can prove is irrelevant.
+
+- `code` skips when every file is under `Resources/` or is `LICENSE`. It gates the Ubuntu legs. Cargo tests read `docs/`, `examples/`, `GLOSSARY.md`, `NOTICE.txt` and `AGENTS.md` (the doc-drift, ADR, label and notice tests), so a docs-only pull request still runs them, once, on Ubuntu.
+- `platform` skips when every file is under `Resources/`, `docs/` or `examples/`, or is one of `LICENSE`, `README.md`, `CONTRIBUTING.md`, `GLOSSARY.md`, `DESIGN.md`, `CLA.md`, `NOTICE.txt` and `AGENTS.md`. It gates the macOS and Windows legs of `clippy` and `test`, and `contention`. `Fixtures/` is not on it, because tests read it as data.
+- `e2e` skips on the `platform` list plus `Fixtures/`.
+- A call from `patch-release.yml` sets every answer to `true`.
+
+A skipped leg still reports under its own name. The gate is on the steps and on the setup action's `enabled` input, never on the job, because a required check that a skipped job never reports reads "Expected" forever. A `push` to `main` ignores `Resources/**` and `LICENSE` through `paths-ignore`.
+
+## Required checks
+
+`main`'s branch protection matches required checks by job name only, and requires no up-to-date branch. Renaming a workflow file or its `name:` breaks nothing. Renaming a job does, and so does a required job that reports nowhere.
+
+Required: `fmt`, `clippy` and `test` on all three OSes, `contention (windows-latest)` and `release`. Adding `repo-checks` and `e2e` is an admin step after the first `main` run reports them (Settings, Branches). `deny` is not required on purpose: a new advisory would turn unrelated pull requests red, so it runs on every pull request and weekly instead. `contention` stays required until the test suite review (TAN-978) decides.
+
+## Why `contention` exists
+
+Windows runners flaked on the store's concurrent-writer cases: two writers over one home answered `Locked`, or lost a row. Ten runs in one job are the evidence that the writers' retry and lock window hold, so a failure there is a red gate, not a re-run.
+
+## Cache
+
+No CI job caches cargo or `rust/target` (TAN-977): the Windows cache was 3.4 GB, cost about 1.5 minutes to restore and about 10 to save, and saved little compile time. `release.yml` still caches.

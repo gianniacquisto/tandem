@@ -5,7 +5,7 @@ name: patch-release
 # `main` almost always holds unreleased work (ADR 0019), so tagging its head
 # would ship that work as a patch. The patch is cut from the latest release tag
 # instead: the merge is cherry-picked onto a `release/vX.Y.Z` branch from that
-# tag, the full rust.yml gates run on the branch, the tag is pushed (which
+# tag, the full ci.yml gates run on the branch, the tag is pushed (which
 # starts release.yml), and a `merge-back/vX.Y.Z` PR merges the tag into main
 # with `-s ours`, so the tag becomes an ancestor of main with no change to
 # main's tree. The tag is the version authority; rust/Cargo.toml is not read.
@@ -19,7 +19,7 @@ name: patch-release
 
 on:
   workflow_run:
-    workflows: [Rust]
+    workflows: [CI]
     types: [completed]
     branches: [main]
   workflow_dispatch:
@@ -82,8 +82,8 @@ jobs:
           if [ "$EVENT_NAME" = workflow_dispatch ]; then
             sha=$INPUT_SHA
           else
-            [ "$RUN_CONCLUSION" = success ] || skip "the rust.yml run on main ended '$RUN_CONCLUSION', not success."
-            [ "$RUN_EVENT" = push ] || skip "the rust.yml run was a '$RUN_EVENT' run, not a push to main."
+            [ "$RUN_CONCLUSION" = success ] || skip "the ci.yml run on main ended '$RUN_CONCLUSION', not success."
+            [ "$RUN_EVENT" = push ] || skip "the ci.yml run was a '$RUN_EVENT' run, not a push to main."
             sha=$RUN_SHA
           fi
           sha=$(git rev-parse --verify "$sha^{commit}") || skip "$sha is not a commit."
@@ -212,7 +212,7 @@ jobs:
     name: gates
     needs: plan
     if: needs.plan.outputs.release == 'true' && !(github.event_name == 'workflow_dispatch' && inputs.dry_run)
-    uses: ./.github/workflows/rust.yml
+    uses: ./.github/workflows/ci.yml
     with:
       ref: ${{ needs.plan.outputs.branch }}
 

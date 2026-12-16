@@ -10,8 +10,9 @@
 # allowlist of what may skip the gates (a directory prefix ending in `/`, or an
 # exact file): the answer is `false` only when every changed file is on it, so a
 # new path runs the gates by default. Some gates read the whole tracked tree
-# (the retired-path scan, the label-vocabulary test), so docs and examples are
-# not on it. Any doubt (no parent, an empty diff, a git failure) prints `true`: the filter may only skip work it can
+# (the label-vocabulary and notice tests), so the `code` list in ci.yml leaves docs
+# and examples off it; the `platform` list takes them, so only Ubuntu runs cargo
+# for a docs-only change (docs/ci.md). Any doubt (no parent, an empty diff, a git failure) prints `true`: the filter may only skip work it can
 # prove is irrelevant, never a gate it could not read.
 set -u
 

@@ -15,6 +15,14 @@
 base="${TANDEM_URL:-http://127.0.0.1:7700}"
 install_cmd="curl -fsSL https://github.com/gianniacquisto/tandem/releases/latest/download/install.sh | sh -s -- --reinstall"
 
+# Numeric X.Y.Z comparison: prints 1 when $1 is older than $2.
+is_older() {
+  awk -v a="$1" -v b="$2" 'BEGIN {
+    split(a, x, "."); split(b, y, ".");
+    for (i = 1; i <= 3; i++) { if (x[i] + 0 < y[i] + 0) { print 1; exit } if (x[i] + 0 > y[i] + 0) { print 0; exit } }
+    print 0 }'
+}
+
 command -v curl >/dev/null 2>&1 || exit 0
 
 installed=""
@@ -59,12 +67,14 @@ else
 fi
 [ -n "$latest" ] || exit 0
 
-# Numeric X.Y.Z comparison: prints 1 when $1 is older than $2.
-older=$(awk -v a="$installed" -v b="$latest" 'BEGIN {
-  split(a, x, "."); split(b, y, ".");
-  for (i = 1; i <= 3; i++) { if (x[i] + 0 < y[i] + 0) { print 1; exit } if (x[i] + 0 > y[i] + 0) { print 0; exit } }
-  print 0 }')
-if [ "$older" = "1" ]; then
-  echo "Tandem: release $latest is out and $installed is installed. To upgrade: $install_cmd, then restart \`tandem serve\`, and bring the plugin to the same release: /plugin marketplace update tandem, then /plugin uninstall tandem@tandem and /plugin install tandem@tandem."
+if [ "$(is_older "$installed" "$latest")" = "1" ]; then
+  upgrade_cmd="$install_cmd"
+  # `tandem update` exists from 3.3.0 and refuses on Windows, where the
+  # installer stays the upgrade.
+  case "$(uname -s 2>/dev/null)" in
+    MINGW* | MSYS* | CYGWIN*) ;;
+    *) [ "$(is_older "$installed" 3.3.0)" = "1" ] || upgrade_cmd="\`tandem update\`" ;;
+  esac
+  echo "Tandem: release $latest is out and $installed is installed. To upgrade: run $upgrade_cmd, then restart \`tandem serve\`, and bring the plugin to the same release: /plugin marketplace update tandem, then /plugin uninstall tandem@tandem and /plugin install tandem@tandem."
 fi
 exit 0

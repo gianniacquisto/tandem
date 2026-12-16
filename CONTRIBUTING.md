@@ -13,9 +13,9 @@ Contributing needs only a checkout on any of the three CI platforms below; an
 Apple silicon Mac or x86_64 Linux machine is only for shipped-binary work.
 
 - Any of the three CI platforms (macOS, Windows, Ubuntu) for Rust or release
-  script work. CI runs the cargo gates on all three, and the installer suite
-  plus the archived-binary HTTP smoke test on macOS and Linux, so a checkout
-  there builds and tests what it can run. Every tag publishes five archives:
+  script work. CI runs the cargo gates on all three, and the repo checks (retired paths,
+  em dashes, the installer, dev-script and notice suites) on Ubuntu, so a
+  checkout there builds and tests what it can run. Every tag publishes five archives:
   macOS arm64 and x86_64, static musl Linux x86_64 and arm64, and Windows x86_64.
 - Only for shipped-binary work: an Apple silicon Mac or an x86_64 Linux
   machine, for running the installer and the binary the release publishes.
@@ -71,7 +71,7 @@ Run the whole suite with one command from the repo root:
 
 After the first run, `cd e2e && npm test` is enough once the binary is built (`TANDEM_BIN` points the suite at another binary). The HTML report lands in `e2e/playwright-report/`, and each case's screenshot and trace in `e2e/test-results/`; open a trace with `npx playwright show-trace <trace.zip>`.
 
-CI runs the same suite in the `e2e` job on every pull request that touches the static assets, the templates, Rust, `e2e/` or the workflow, and uploads the report, screenshots and traces as the `playwright-report` artifact, pass or fail. That artifact is where a UI change's proof lives.
+CI runs the same suite in the `e2e` job on every pull request that touches the static assets, the templates, Rust, `e2e/` or the workflow (`.github/workflows/ci.yml`), and uploads the report, screenshots and traces as the `playwright-report` artifact, pass or fail. That artifact is where a UI change's proof lives.
 
 To add a case for your own UI change, add a `test(...)` to `e2e/tests/board.spec.js`: call `startServer()` from `e2e/tests/harness.js` (it seeds one project, label, ticket and note, and returns `baseURL`, `cli`, `readNote` and `writeNote`), drive the page, assert on the page and on the store, attach a screenshot of the end state with `testInfo.attach('end-state', ...)`, and `await srv.stop()` in a `finally`. Keep the case to one behaviour.
 
