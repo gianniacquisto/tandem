@@ -1349,11 +1349,16 @@ test.describe('Tandem serve browser suite', () => {
         await expect(note).toBeVisible();
         await note.click();
         await page.keyboard.press(TOP);
+        await page.evaluate(() => { window.__bi = []; document.addEventListener('keydown', (e) => window.__bi.push('k:' + e.key + ':' + String(getSelection().getRangeAt(0).startContainer.textContent).slice(0, 12) + '@' + getSelection().getRangeAt(0).startOffset), true); document.addEventListener('beforeinput', (e) => window.__bi.push(e.inputType + ':' + JSON.stringify(String(getSelection()))), true); });
         for (const key of keys) {
           if (key.length === 1) await page.keyboard.type(key);
           else await page.keyboard.press(key);
         }
-        await expect.poll(() => srv.readNote().replace(/\n$/, ''), { timeout: 10000 }).toBe(after);
+        try {
+          await expect.poll(() => srv.readNote().replace(/\n$/, ''), { timeout: 10000 }).toBe(after);
+        } catch (e) {
+          throw new Error('DEBUG ' + JSON.stringify(await page.evaluate(() => window.__bi)) + e.message);
+        }
         if (title.startsWith('29.1')) {
           // Undo is its own step and brings the markers back.
           await page.keyboard.press('ControlOrMeta+z');
