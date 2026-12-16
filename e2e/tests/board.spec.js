@@ -1426,4 +1426,33 @@ test.describe('Tandem serve browser suite', () => {
       await srv.stop();
     }
   });
+
+  test('30. searching a ticket ref finds the card; a hidden ref draws the Open link to its sheet', async ({ page }, testInfo) => {
+    const srv = await startServer();
+    try {
+      const ref = srv.ticket.ref;
+      await page.goto(`${srv.baseURL}/board`);
+      const search = page.locator('input.search__input');
+      await search.fill(ref.toLowerCase());
+      await search.press('Enter');
+      await expect(page.locator('.ticket-card')).toContainText('First card');
+
+      // A label filter the ticket does not have hides it: the hint and the link.
+      srv.cli(['label', 'add', '--project', 'Tandem', '--name', 'other']);
+      await page.goto(`${srv.baseURL}/board?project=Tandem&label=other&text=${encodeURIComponent(ref)}`);
+      await expect(page.locator('.empty__title')).toHaveText(`${ref} is not in this view`);
+      const link = page.getByRole('link', { name: `Open ${ref}` });
+      await expect(link).toBeVisible();
+      await testInfo.attach('end-state', {
+        body: await page.screenshot({ fullPage: true }),
+        contentType: 'image/png',
+      });
+      await link.focus();
+      await page.keyboard.press('Enter');
+      await expect(page).toHaveURL(new RegExp(`/tickets/${ref}`));
+      await expect(page.locator('body')).toContainText('First card');
+    } finally {
+      await srv.stop();
+    }
+  });
 });

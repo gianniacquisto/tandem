@@ -390,7 +390,9 @@ impl TicketListParams {
                 ),
                 (
                     "text",
-                    string("a case- and accent-insensitive substring of the title or description"),
+                    string(
+                        "a case- and accent-insensitive substring of the title or description, or the ticket's ref (TAN-42) or number",
+                    ),
                 ),
                 (
                     "status",

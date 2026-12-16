@@ -50,7 +50,9 @@ fn visible<'a>(
                         }
                     }
                 }
-                needle.is_empty() || TextMatch::contains(needle, &ticket.title)
+                needle.is_empty()
+                    || TextMatch::contains(needle, &ticket.title)
+                    || crate::domain::ref_matches(needle, ticket, focus)
             })
             .collect(),
     )
@@ -139,6 +141,8 @@ struct AssigneeOption {
 struct EmptyView {
     title: String,
     subtitle: String,
+    /// The `Open <REF>` link for a full ref the view hides: the ref and its sheet URL.
+    open: Option<(String, String)>,
     hero: bool,
 }
 
@@ -229,28 +233,50 @@ fn assignee_view(assignee: Option<&str>) -> Option<AssigneeView> {
     })
 }
 
+/// The stored ref of the ticket the search names when it is exactly one full
+/// ref, archived or filtered out of the view; `None` for anything else, a ref
+/// that names no ticket included. Read only on the empty-state branch.
+fn hidden_ref(filters: &Filters, board: &crate::domain::Board) -> Option<String> {
+    let text = filters.text.trim();
+    crate::domain::TicketRef::parse(text)?;
+    let (ticket, _) = board.ticket_snapshot(text).ok()?;
+    ticket.reference
+}
+
 /// The one message the board draws when there is nothing to draw.
 fn empty_view(
     tickets: &[Ticket],
     visible: usize,
     filters: &Filters,
     projects: &[crate::domain::ProjectWithLabels],
+    board: &crate::domain::Board,
 ) -> Option<EmptyView> {
     if tickets.is_empty() {
         return Some(EmptyView {
             title: "Nothing on the board".to_string(),
             subtitle: "Add a card with New, or from the CLI.".to_string(),
             hero: true,
+            open: None,
         });
     }
     if visible != 0 {
         return None;
     }
     if !filters.text.trim().is_empty() {
+        if let Some(reference) = hidden_ref(filters, board) {
+            let url = format!("/tickets/{reference}?{}", filters.query());
+            return Some(EmptyView {
+                title: format!("{reference} is not in this view"),
+                subtitle: String::new(),
+                hero: false,
+                open: Some((reference, url)),
+            });
+        }
         return Some(EmptyView {
             title: "No matches".to_string(),
-            subtitle: "No ticket title matches your search.".to_string(),
+            subtitle: "No ticket title or ref matches your search.".to_string(),
             hero: false,
+            open: None,
         });
     }
     if !filters.labels.is_empty() || !filters.assignee.is_empty() {
@@ -258,6 +284,7 @@ fn empty_view(
             title: "No tickets match these filters".to_string(),
             subtitle: "Clear a filter to see more.".to_string(),
             hero: false,
+            open: None,
         });
     }
     if !filters.project.is_empty()
@@ -269,12 +296,14 @@ fn empty_view(
             title: format!("No tickets in {}", filters.project),
             subtitle: "Add a card with New.".to_string(),
             hero: false,
+            open: None,
         });
     }
     Some(EmptyView {
         title: "The board is empty".to_string(),
         subtitle: "Add a card with New.".to_string(),
         hero: false,
+        open: None,
     })
 }
 
@@ -517,7 +546,7 @@ fn render_board(
         })
         .collect();
 
-    let empty = empty_view(&tickets, shown.len(), filters, &projects);
+    let empty = empty_view(&tickets, shown.len(), filters, &projects, &board);
     let url = filters.url();
     Ok(BoardView {
         revision,

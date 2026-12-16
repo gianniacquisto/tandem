@@ -464,6 +464,79 @@ async fn get_board_filters_by_project_focus_label_assignee_and_accent_folded_sea
 }
 
 #[tokio::test]
+async fn board_search_finds_a_ticket_by_ref_and_names_the_view_that_hides_it() {
+    let _serial = ONE_AT_A_TIME.lock().await;
+    let sandbox = Sandbox::new("board-ref-search");
+    let store = sandbox.store();
+    let board = setup_board(&store);
+    let app = router(context(store));
+    let alpha = by_title(&board, "Café alpha");
+    let beta = by_title(&board, "Beta one");
+    let reference = alpha.reference.clone().expect("the ref is derived");
+    let number = alpha.number.expect("the number is issued");
+
+    for text in [
+        reference.clone(),
+        reference.to_lowercase(),
+        format!("%20{reference}%20"),
+        number.to_string(),
+    ] {
+        let (_, _, page) = get(&app, &format!("/?project=Alpha&text={text}")).await;
+        assert!(page.contains("Café alpha"), "{text} shows the card: {page}");
+        assert!(
+            !page.contains("is not in this view"),
+            "{text} is in view: {page}"
+        );
+    }
+
+    // A label filter the ticket does not have hides it: the hint and the link.
+    let (_, _, hidden) = get(
+        &app,
+        &format!("/?project=Alpha&label=shared&text={reference}"),
+    )
+    .await;
+    assert!(
+        hidden.contains(&format!("{reference} is not in this view")),
+        "the hint names the ref: {hidden}"
+    );
+    assert!(
+        hidden.contains(&format!("href=\"/tickets/{reference}?"))
+            && hidden.contains(&format!("Open {reference}")),
+        "the link opens the sheet: {hidden}"
+    );
+    assert!(!hidden.contains("No matches"), "{hidden}");
+
+    // Another project's focus hides it too.
+    let (_, _, other) = get(&app, &format!("/?project=Beta&text={reference}")).await;
+    assert!(other.contains("is not in this view"), "{other}");
+
+    // An archived ticket is out of the listing but still reachable.
+    board
+        .archive(&beta.id.to_string())
+        .expect("the ticket archives");
+    let beta_ref = beta.reference.clone().expect("the ref is derived");
+    let (_, _, archived) = get(&app, &format!("/?text={beta_ref}")).await;
+    assert!(
+        archived.contains(&format!("{beta_ref} is not in this view"))
+            && archived.contains(&format!("Open {beta_ref}")),
+        "the archived ref draws the hint: {archived}"
+    );
+
+    // A ref that names no ticket is still No matches, with the new wording.
+    let (_, _, unknown) = get(&app, "/?text=ZZZ-999").await;
+    assert!(unknown.contains("No matches"), "{unknown}");
+    assert!(
+        unknown.contains("No ticket title or ref matches your search."),
+        "{unknown}"
+    );
+    assert!(!unknown.contains("is not in this view"), "{unknown}");
+
+    // A bare number gets no hint.
+    let (_, _, bare) = get(&app, "/?project=Alpha&label=shared&text=1").await;
+    assert!(!bare.contains("is not in this view"), "{bare}");
+}
+
+#[tokio::test]
 async fn post_tickets_adds_card_in_column_and_refuses_stale_revision_with_notice() {
     let _serial = ONE_AT_A_TIME.lock().await;
     let sandbox = Sandbox::new("board-add");

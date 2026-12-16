@@ -10,6 +10,7 @@ use crate::store::board_rows::ListScope;
 use super::error::DomainError;
 use super::text::TextMatch;
 use super::ticket::{Status, Ticket};
+use super::ticket_label::TicketRef;
 
 /// The assignee axis: anyone, the unassigned tickets, or one named owner.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -25,6 +26,34 @@ pub enum LabelAxis {
     Any,
     Unnamed,
     Named(String),
+}
+
+/// Whether search text names this ticket by its ref or its number: the one rule
+/// the query and the board's search share.
+///
+/// The trimmed text matches when it parses as a full ref (`TAN-959`, any case)
+/// equal to the ticket's own key and number, or when it is all digits and equals
+/// the ticket's number. A bare number is narrowed by `project` (the caller's
+/// project axis, a name) and spans every project when that is `None`. Exact
+/// only: `TAN-95` does not name TAN-959.
+pub fn ref_matches(text: &str, ticket: &Ticket, project: Option<&str>) -> bool {
+    let text = text.trim();
+    let Some(number) = ticket.number else {
+        return false;
+    };
+    if !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit()) {
+        return project.is_none_or(|name| name == ticket.project)
+            && text.parse::<i64>().is_ok_and(|typed| typed == number);
+    }
+    let Some((key, typed)) = TicketRef::parse(text) else {
+        return false;
+    };
+    typed == number
+        && ticket
+            .reference
+            .as_deref()
+            .and_then(|reference| reference.strip_suffix(&format!("-{number}")))
+            .is_some_and(|own| own.eq_ignore_ascii_case(&key))
 }
 
 /// The archive axis is three-valued because both halves are real asks: "hide
@@ -188,7 +217,8 @@ impl TicketQuery {
                 .description
                 .as_deref()
                 .is_some_and(|description| TextMatch::contains(needle, description));
-            if !in_title && !in_description {
+            if !in_title && !in_description && !ref_matches(needle, ticket, self.project.as_deref())
+            {
                 return false;
             }
         }

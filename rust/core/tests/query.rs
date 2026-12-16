@@ -743,3 +743,59 @@ fn a_row_whose_blocker_is_done_is_not_blocked() {
         .is_empty()
     );
 }
+
+fn numbered(title: &str, project: &str, key: &str, number: i64) -> Ticket {
+    Ticket {
+        project: project.to_string(),
+        number: Some(number),
+        reference: Some(format!("{key}-{number}")),
+        ..Ticket::new(title)
+    }
+}
+
+fn refs() -> Vec<Ticket> {
+    vec![
+        numbered("editor drops markdown", "Tandem", "TAN", 959),
+        numbered("other work", "Tandem", "TAN", 95),
+        numbered("shell work", "Shell", "SHL", 959),
+    ]
+}
+
+fn hits(text: &str, project: Option<&str>) -> Vec<String> {
+    TicketQuery {
+        text: Some(text.to_string()),
+        project: project.map(str::to_string),
+        ..TicketQuery::default()
+    }
+    .apply(&refs())
+    .into_iter()
+    .map(|ticket| ticket.reference.unwrap())
+    .collect()
+}
+
+#[test]
+fn text_finds_a_ticket_by_its_ref_in_any_case_and_with_edges() {
+    for text in ["TAN-959", "tan-959", " TAN-959 "] {
+        assert_eq!(hits(text, None), ["TAN-959"], "{text:?}");
+    }
+}
+
+#[test]
+fn a_partial_ref_does_not_hit_by_ref() {
+    assert_eq!(hits("TAN-95", None), ["TAN-95"], "exact: not TAN-959");
+    assert!(hits("TAN-9599", None).is_empty());
+    assert!(hits("TAN-0", None).is_empty());
+    assert!(hits("TAN959", None).is_empty());
+}
+
+#[test]
+fn a_bare_number_is_narrowed_by_the_project_axis() {
+    assert_eq!(hits("959", None), ["TAN-959", "SHL-959"]);
+    assert_eq!(hits("959", Some("Tandem")), ["TAN-959"]);
+    assert_eq!(hits("959", Some("Elsewhere")), Vec::<String>::new());
+}
+
+#[test]
+fn the_title_and_description_matches_still_hold_beside_the_ref() {
+    assert_eq!(hits("markdown", None), ["TAN-959"]);
+}
