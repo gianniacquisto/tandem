@@ -1322,15 +1322,22 @@ test.describe('Tandem serve browser suite', () => {
   });
   // TAN-959: a delete, replacement, copy or cut across a line break keeps the
   // markers the browser would have dropped with the hidden spans.
+  const mac = process.platform === 'darwin';
+  const HOME = mac ? 'Meta+ArrowLeft' : 'Home';
+  const END = mac ? 'Meta+ArrowRight' : 'End';
+  const TOP = mac ? 'Meta+ArrowUp' : 'Control+Home';
   const wordBack = process.platform === 'darwin' ? 'Alt+Backspace' : 'Control+Backspace';
   const markerCases = [
-    ['29.1 Backspace joins a line onto a link at the end of the one above', 'see [docs](https://x.test/p)\nnext', ['ArrowDown', 'Home', 'Backspace'], 'see [docs](https://x.test/p)next'],
-    ['29.2 Backspace joins a line onto bold at the end of the one above', 'a **bold**\nnext', ['ArrowDown', 'Home', 'Backspace'], 'a **bold**next'],
-    ['29.3 Delete joins a link at the start of the next line', 'plain\n[docs](https://x.test/p) tail', ['End', 'Delete'], 'plain[docs](https://x.test/p) tail'],
-    ['29.4 Delete joins inline code at the start of the next line', 'plain\n`code` tail', ['End', 'Delete'], 'plain`code` tail'],
-    ['29.5 word delete after an indent removes only the indent', 'see [docs](https://x.test/p)\n  next', ['ArrowDown', 'Home', 'ArrowRight', 'ArrowRight', wordBack], 'see [docs](https://x.test/p)\nnext'],
-    ['29.6 typing over a selection across a line break keeps the markers', 'a **bold**\nnext line', ['End', 'Shift+ArrowRight', 'Shift+ArrowRight', 'Shift+ArrowRight', 'X'], 'a **bold**Xxt line'],
-    ['29.7 Delete over a selection that spans markers removes exactly the selection', 'a **bold**\nnext line', ['End', 'Shift+ArrowRight', 'Shift+ArrowRight', 'Delete'], 'a **bold**xt line'],
+    ['29.1 Backspace joins a line onto a link at the end of the one above', 'see [docs](https://x.test/p)\nnext', ['ArrowDown', HOME, 'Backspace'], 'see [docs](https://x.test/p)next'],
+    ['29.2 Backspace joins a line onto bold at the end of the one above', 'a **bold**\nnext', ['ArrowDown', HOME, 'Backspace'], 'a **bold**next'],
+    ['29.3 Delete joins a link at the start of the next line', 'plain\n[docs](https://x.test/p) tail', [END, 'Delete'], 'plain[docs](https://x.test/p) tail'],
+    ['29.4 Delete joins inline code at the start of the next line', 'plain\n`code` tail', [END, 'Delete'], 'plain`code` tail'],
+    ['29.5 word delete after an indent removes only the indent', 'see [docs](https://x.test/p)\n  next', ['ArrowDown', HOME, 'ArrowRight', 'ArrowRight', wordBack], 'see [docs](https://x.test/p)\nnext'],
+    ['29.6 typing over a selection across a line break keeps the markers', 'a **bold**\nnext line', [END, 'Shift+ArrowRight', 'Shift+ArrowRight', 'Shift+ArrowRight', 'X'], 'a **bold**Xxt line'],
+    ['29.7 Delete over a selection that spans markers removes exactly the selection', 'a **bold**\nnext line', [END, 'Shift+ArrowRight', 'Shift+ArrowRight', 'Delete'], 'a **bold**ext line'],
+    ['29.9 Backspace keeps a marker in the middle of the line above', 'a **bold** b\nnext', ['ArrowDown', HOME, 'Backspace'], 'a **bold** bnext'],
+    ['29.10 Backspace after a heading keeps its marker', '## Title\nnext', ['ArrowDown', HOME, 'Backspace'], '## Titlenext'],
+    ['29.11 Backspace deletes an emoji as one character', 'a\u{1F600}\nnext', [END, 'Backspace'], 'a\nnext'],
   ];
   for (const [title, before, keys, after] of markerCases) {
     test(title, async ({ page }, testInfo) => {
@@ -1341,7 +1348,7 @@ test.describe('Tandem serve browser suite', () => {
         const note = page.locator('#notes-root [data-live][data-live-ready]');
         await expect(note).toBeVisible();
         await note.click();
-        await page.keyboard.press('ControlOrMeta+Home');
+        await page.keyboard.press(TOP);
         for (const key of keys) {
           if (key.length === 1) await page.keyboard.type(key);
           else await page.keyboard.press(key);
@@ -1367,14 +1374,14 @@ test.describe('Tandem serve browser suite', () => {
       const note = page.locator('#notes-root [data-live][data-live-ready]');
       await expect(note).toBeVisible();
       await note.click();
-      await page.keyboard.press('ControlOrMeta+Home');
+      await page.keyboard.press(TOP);
       await page.keyboard.press('ArrowDown');
-      await page.keyboard.press('End');
+      await page.keyboard.press(END);
       // Select the whole of line 1 and the break by walking back from line 2's end.
-      await page.keyboard.press('Shift+Home');
+      await page.keyboard.press((mac ? 'Meta+Shift+ArrowLeft' : 'Shift+Home'));
       await page.keyboard.press('Shift+ArrowLeft');
       await page.keyboard.press('Shift+ArrowUp');
-      await page.keyboard.press('Shift+Home');
+      await page.keyboard.press((mac ? 'Meta+Shift+ArrowLeft' : 'Shift+Home'));
       const copied = await note.evaluate((node) => {
         const data = new DataTransfer();
         node.dispatchEvent(new ClipboardEvent('copy', { clipboardData: data, bubbles: true, cancelable: true }));
@@ -1389,6 +1396,31 @@ test.describe('Tandem serve browser suite', () => {
       expect(cut).toBe('see [docs](https://x.test/p)\nnext');
       await expect.poll(() => srv.readNote().trim(), { timeout: 10000 }).toBe('');
       await testInfo.attach('end-state', { body: await page.screenshot({ fullPage: true }), contentType: 'image/png' });
+    } finally {
+      await srv.stop();
+    }
+  });
+
+  test('29.12 a keydown with keyCode 229 gets no Enter handling, and a replacement at a bare caret is the browser\'s', async ({ page }) => {
+    const srv = await startServer();
+    try {
+      srv.writeNote('teh\n');
+      await page.goto(`${srv.baseURL}/notes?path=Index.md`);
+      const note = page.locator('#notes-root [data-live][data-live-ready]');
+      await expect(note).toBeVisible();
+      await note.click();
+      await page.keyboard.press(TOP);
+      await page.keyboard.press(END);
+      const seen = await note.evaluate((node) => {
+        const enter = new KeyboardEvent('keydown', { key: 'Enter', keyCode: 229, bubbles: true, cancelable: true });
+        node.dispatchEvent(enter);
+        const swap = new InputEvent('beforeinput', { inputType: 'insertReplacementText', data: 'the', bubbles: true, cancelable: true });
+        node.dispatchEvent(swap);
+        return { enter: enter.defaultPrevented, swap: swap.defaultPrevented };
+      });
+      expect(seen).toEqual({ enter: false, swap: false });
+      await page.waitForTimeout(800);
+      expect(srv.readNote()).toBe('teh\n');
     } finally {
       await srv.stop();
     }

@@ -1742,7 +1742,7 @@
     root.addEventListener('copy', function (event) { self.clip(event, false); });
     root.addEventListener('cut', function (event) { self.clip(event, true); });
     root.addEventListener('dragstart', function (event) {
-      var at = self.selection();
+      var at = self.span();
       if (!at || at.start === at.end || !event.dataTransfer) return;
       self.dragSource = { start: at.start, end: at.end };
       event.dataTransfer.setData('text/plain', self.text.slice(at.start, at.end));
@@ -1901,12 +1901,25 @@
     return i;
   }
 
+  // The selection as the model's range. A select-all starts after the hidden
+  // marker of the first line and ends before the trailing newline, so when the
+  // drawn selection is all the drawn text it spans the whole model.
+  Live.prototype.span = function () {
+    var selection = this.selection();
+    if (!selection || selection.start === selection.end) return selection;
+    var shown = window.getSelection().toString().replace(/\n$/, '');
+    if (shown !== '' && shown === this.root.innerText.replace(/\n$/, '')) {
+      return { start: 0, end: this.text.length, backward: selection.backward };
+    }
+    return selection;
+  };
+
   // Deletes and replacements are made on the model, so a hidden marker the
   // browser would take along with a line break is never lost. Plain typing at
   // a bare caret is left to the browser.
   Live.prototype.edit = function (event) {
     var type = event.inputType;
-    var selection = this.selection();
+    var selection = this.span();
     if (!selection) return;
     var collapsed = selection.start === selection.end;
     var data = null;
@@ -1934,7 +1947,7 @@
 
   // Copy and cut put the selection's markdown on the clipboard.
   Live.prototype.clip = function (event, cut) {
-    var selection = this.selection();
+    var selection = this.span();
     if (!selection || selection.start === selection.end || !event.clipboardData) return;
     event.preventDefault();
     event.clipboardData.setData('text/plain', this.text.slice(selection.start, selection.end));
