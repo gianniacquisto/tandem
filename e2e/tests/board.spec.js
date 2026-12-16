@@ -1320,4 +1320,77 @@ test.describe('Tandem serve browser suite', () => {
       await srv.stop();
     }
   });
+  // TAN-959: a delete, replacement, copy or cut across a line break keeps the
+  // markers the browser would have dropped with the hidden spans.
+  const wordBack = process.platform === 'darwin' ? 'Alt+Backspace' : 'Control+Backspace';
+  const markerCases = [
+    ['29.1 Backspace joins a line onto a link at the end of the one above', 'see [docs](https://x.test/p)\nnext', ['ArrowDown', 'Home', 'Backspace'], 'see [docs](https://x.test/p)next'],
+    ['29.2 Backspace joins a line onto bold at the end of the one above', 'a **bold**\nnext', ['ArrowDown', 'Home', 'Backspace'], 'a **bold**next'],
+    ['29.3 Delete joins a link at the start of the next line', 'plain\n[docs](https://x.test/p) tail', ['End', 'Delete'], 'plain[docs](https://x.test/p) tail'],
+    ['29.4 Delete joins inline code at the start of the next line', 'plain\n`code` tail', ['End', 'Delete'], 'plain`code` tail'],
+    ['29.5 word delete after an indent removes only the indent', 'see [docs](https://x.test/p)\n  next', ['ArrowDown', 'Home', 'ArrowRight', 'ArrowRight', wordBack], 'see [docs](https://x.test/p)\nnext'],
+    ['29.6 typing over a selection across a line break keeps the markers', 'a **bold**\nnext line', ['End', 'Shift+ArrowRight', 'Shift+ArrowRight', 'Shift+ArrowRight', 'X'], 'a **bold**Xxt line'],
+    ['29.7 Delete over a selection that spans markers removes exactly the selection', 'a **bold**\nnext line', ['End', 'Shift+ArrowRight', 'Shift+ArrowRight', 'Delete'], 'a **bold**xt line'],
+  ];
+  for (const [title, before, keys, after] of markerCases) {
+    test(title, async ({ page }, testInfo) => {
+      const srv = await startServer();
+      try {
+        srv.writeNote(before + '\n');
+        await page.goto(`${srv.baseURL}/notes?path=Index.md`);
+        const note = page.locator('#notes-root [data-live][data-live-ready]');
+        await expect(note).toBeVisible();
+        await note.click();
+        await page.keyboard.press('ControlOrMeta+Home');
+        for (const key of keys) {
+          if (key.length === 1) await page.keyboard.type(key);
+          else await page.keyboard.press(key);
+        }
+        await expect.poll(() => srv.readNote().replace(/\n$/, ''), { timeout: 10000 }).toBe(after);
+        if (title.startsWith('29.1')) {
+          // Undo is its own step and brings the markers back.
+          await page.keyboard.press('ControlOrMeta+z');
+          await expect.poll(() => srv.readNote().replace(/\n$/, ''), { timeout: 10000 }).toBe(before);
+        }
+        await testInfo.attach('end-state', { body: await page.screenshot({ fullPage: true }), contentType: 'image/png' });
+      } finally {
+        await srv.stop();
+      }
+    });
+  }
+
+  test('29.8 copy and cut carry the markdown, hidden markers included', async ({ page }, testInfo) => {
+    const srv = await startServer();
+    try {
+      srv.writeNote('see [docs](https://x.test/p)\nnext\n');
+      await page.goto(`${srv.baseURL}/notes?path=Index.md`);
+      const note = page.locator('#notes-root [data-live][data-live-ready]');
+      await expect(note).toBeVisible();
+      await note.click();
+      await page.keyboard.press('ControlOrMeta+Home');
+      await page.keyboard.press('ArrowDown');
+      await page.keyboard.press('End');
+      // Select the whole of line 1 and the break by walking back from line 2's end.
+      await page.keyboard.press('Shift+Home');
+      await page.keyboard.press('Shift+ArrowLeft');
+      await page.keyboard.press('Shift+ArrowUp');
+      await page.keyboard.press('Shift+Home');
+      const copied = await note.evaluate((node) => {
+        const data = new DataTransfer();
+        node.dispatchEvent(new ClipboardEvent('copy', { clipboardData: data, bubbles: true, cancelable: true }));
+        return data.getData('text/plain');
+      });
+      expect(copied).toBe('see [docs](https://x.test/p)\nnext');
+      const cut = await note.evaluate((node) => {
+        const data = new DataTransfer();
+        node.dispatchEvent(new ClipboardEvent('cut', { clipboardData: data, bubbles: true, cancelable: true }));
+        return data.getData('text/plain');
+      });
+      expect(cut).toBe('see [docs](https://x.test/p)\nnext');
+      await expect.poll(() => srv.readNote().trim(), { timeout: 10000 }).toBe('');
+      await testInfo.attach('end-state', { body: await page.screenshot({ fullPage: true }), contentType: 'image/png' });
+    } finally {
+      await srv.stop();
+    }
+  });
 });

@@ -1732,8 +1732,24 @@
       } else if (event.inputType === 'historyRedo') {
         event.preventDefault();
         self.travel(1);
+      } else if (!self.composing && !event.isComposing) {
+        self.edit(event);
       }
     });
+
+    // Copy, cut and drag carry the markdown the model holds, never the drawn
+    // text with its hidden markers left out.
+    root.addEventListener('copy', function (event) { self.clip(event, false); });
+    root.addEventListener('cut', function (event) { self.clip(event, true); });
+    root.addEventListener('dragstart', function (event) {
+      var at = self.selection();
+      if (!at || at.start === at.end || !event.dataTransfer) return;
+      self.dragSource = { start: at.start, end: at.end };
+      event.dataTransfer.setData('text/plain', self.text.slice(at.start, at.end));
+      event.dataTransfer.effectAllowed = 'copyMove';
+    });
+    root.addEventListener('dragend', function () { self.dragSource = null; });
+    root.addEventListener('drop', function (event) { self.drop(event); });
 
     root.addEventListener('input', function (event) {
       if (self.composing || event.isComposing) return;
@@ -1775,14 +1791,15 @@
     root.addEventListener('blur', function () { root.classList.remove('lp--mod'); });
 
     root.addEventListener('keydown', function (event) {
-      if (self.menu && !self.composing && !event.isComposing && self.menuKey(event)) return;
+      if (self.menu && !self.composing && !event.isComposing && event.keyCode !== 229 && self.menuKey(event)) return;
       var meta = event.metaKey || event.ctrlKey;
       var key = event.key.toLowerCase();
       if (meta) root.classList.add('lp--mod');
       // Escape arms the next key: Tab then leaves the editor instead of
       // indenting. A bare modifier neither arms nor disarms.
       var armed = false;
-      var typing = !self.composing && !event.isComposing;
+      // A keydown with keyCode 229 is the input method's, whatever isComposing says.
+      var typing = !self.composing && !event.isComposing && event.keyCode !== 229;
       if (!/^(Shift|Control|Alt|Meta)$/.test(event.key)) {
         armed = self.escaped;
         self.escaped = false;
@@ -1829,7 +1846,7 @@
         self.wrap(key === 'b' ? '**' : '*');
         return;
       }
-      if (event.key === 'Enter' && !event.shiftKey && !meta) self.enter(event);
+      if (event.key === 'Enter' && typing && !event.shiftKey && !meta) self.enter(event);
     });
   };
 
@@ -1840,6 +1857,131 @@
     if (!selection) return;
     var caret = selection.backward ? selection.start : selection.end;
     if (this.lineIndex(caret) !== this.activeLine) this.render(selection);
+  };
+
+  // One edit of the model as its own undo step, caret at `caret`.
+  Live.prototype.splice = function (start, end, insert, caret) {
+    this.menuClose();
+    this.history[this.position].at = 0;
+    this.replace(start, end, insert, caret);
+    this.history[this.position].at = 0;
+  };
+
+  var WORD = /[\p{L}\p{N}_]/u;
+
+  // How far a collapsed delete reaches, from the model's text: the offset the
+  // deleted run ends at (forward) or starts at (backward). It never reads the
+  // event's target ranges, which are empty here, and never crosses a newline
+  // unless the newline is the only thing there is to delete.
+  function deleteReach(text, at, type) {
+    var back = /Backward$/.test(type);
+    var step = back ? -1 : 1;
+    var peek = function (i) { return back ? text.charAt(i - 1) : text.charAt(i); };
+    var within = function (i) { return back ? i > 0 : i < text.length; };
+    var i = at;
+    if (!within(i)) return at;
+    if (/^deleteContent/.test(type)) {
+      i += step;
+      var c = back ? text.charCodeAt(i) : text.charCodeAt(i - 1);
+      // A surrogate pair is one character.
+      if (back && c >= 0xdc00 && c <= 0xdfff && i > 0) i -= 1;
+      if (!back && c >= 0xd800 && c <= 0xdbff && i < text.length) i += 1;
+      return i;
+    }
+    if (peek(i) === '\n') return i + step;
+    if (/Line/.test(type)) {
+      while (within(i) && peek(i) !== '\n') i += step;
+      return i;
+    }
+    // A word: trailing blanks first, then one run of the same kind.
+    while (within(i) && /[ \t]/.test(peek(i))) i += step;
+    if (!within(i) || peek(i) === '\n') return i;
+    var word = WORD.test(peek(i));
+    while (within(i) && peek(i) !== '\n' && !/[ \t]/.test(peek(i)) && WORD.test(peek(i)) === word) i += step;
+    return i;
+  }
+
+  // Deletes and replacements are made on the model, so a hidden marker the
+  // browser would take along with a line break is never lost. Plain typing at
+  // a bare caret is left to the browser.
+  Live.prototype.edit = function (event) {
+    var type = event.inputType;
+    var selection = this.selection();
+    if (!selection) return;
+    var collapsed = selection.start === selection.end;
+    var data = null;
+    if (/^delete(Content|Word|SoftLine|HardLine)(Backward|Forward)$/.test(type)) {
+      data = '';
+    } else if (!collapsed && (type === 'insertText' || type === 'insertReplacementText')) {
+      data = event.data === null || event.data === undefined
+        ? (event.dataTransfer ? event.dataTransfer.getData('text/plain') : '')
+        : event.data;
+    } else if (!collapsed && type === 'insertFromPaste') {
+      data = event.dataTransfer ? event.dataTransfer.getData('text/plain') : null;
+    }
+    if (data === null) return;
+    event.preventDefault();
+    var start = selection.start;
+    var end = selection.end;
+    if (collapsed) {
+      var reach = deleteReach(this.text, start, type);
+      start = Math.min(start, reach);
+      end = Math.max(end, reach);
+      if (start === end) return;
+    }
+    this.splice(start, end, data);
+  };
+
+  // Copy and cut put the selection's markdown on the clipboard.
+  Live.prototype.clip = function (event, cut) {
+    var selection = this.selection();
+    if (!selection || selection.start === selection.end || !event.clipboardData) return;
+    event.preventDefault();
+    event.clipboardData.setData('text/plain', this.text.slice(selection.start, selection.end));
+    if (cut) this.splice(selection.start, selection.end, '');
+  };
+
+  // A drop lands in the model: a move takes the dragged markdown out of where
+  // it was, a drop from outside brings its text in.
+  Live.prototype.drop = function (event) {
+    var transfer = event.dataTransfer;
+    var source = this.dragSource;
+    this.dragSource = null;
+    var at = this.offsetAt(event.clientX, event.clientY);
+    if (at === null || !transfer) return;
+    var text = source ? this.text.slice(source.start, source.end) : transfer.getData('text/plain');
+    event.preventDefault();
+    if (!text) return;
+    if (source && at >= source.start && at <= source.end) return;
+    var copy = transfer.dropEffect === 'copy';
+    if (source && !copy) {
+      var length = source.end - source.start;
+      var after = at > source.end ? at - length : at;
+      var without = this.text.slice(0, source.start) + this.text.slice(source.end);
+      this.history[this.position].at = 0;
+      this.set(without.slice(0, after) + text + without.slice(after), { start: after + text.length, end: after + text.length });
+      this.history[this.position].at = 0;
+    } else {
+      this.splice(at, at, text);
+    }
+  };
+
+  // The text offset under a point, or null.
+  Live.prototype.offsetAt = function (x, y) {
+    var node;
+    var offset;
+    if (document.caretPositionFromPoint) {
+      var pos = document.caretPositionFromPoint(x, y);
+      if (pos) { node = pos.offsetNode; offset = pos.offset; }
+    } else if (document.caretRangeFromPoint) {
+      var range = document.caretRangeFromPoint(x, y);
+      if (range) { node = range.startContainer; offset = range.startOffset; }
+    }
+    if (!node || !this.root.contains(node)) return null;
+    var before = document.createRange();
+    before.selectNodeContents(this.root);
+    before.setEnd(node, offset);
+    return before.toString().length;
   };
 
   // The editor's text after a native edit.
