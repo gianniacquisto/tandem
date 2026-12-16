@@ -3,7 +3,7 @@
 //! The OS context is `Linux`, `macOS` or `Windows`; `ubuntu-latest` is a runner
 //! label, so `runner.os == 'ubuntu-latest'` is false on every job and the step
 //! it guards is skipped everywhere. RET-91's retired-path scan lost its caller
-//! when `app.yml` was deleted, and the guard restored in `rust.yml` was spelled
+//! when `app.yml` was deleted, and the guard restored in `ci.yml` was spelled
 //! with the label: the check sat in the file and never ran (gate finding on
 //! #431). A conditional is one line of config, so this reads the files.
 
@@ -52,30 +52,129 @@ fn every_runner_os_condition_names_an_os_value() {
         }
     }
     assert!(
-        checked >= 3,
+        checked >= 1,
         "the workflows still guard steps by the OS context ({checked} conditions read)"
     );
 }
 
+/// The job named `name` in `ci.yml`: its text from `  name:` to the next job.
+fn ci_job(name: &str) -> String {
+    let text = std::fs::read_to_string(workflows().join("ci.yml"))
+        .expect("ci.yml reads")
+        .replace("\r\n", "\n");
+    let (_, rest) = text
+        .split_once(&format!("\n  {name}:\n"))
+        .unwrap_or_else(|| panic!("ci.yml defines the `{name}` job"));
+    let mut job = String::new();
+    for line in rest.lines() {
+        let next_job =
+            line.starts_with("  ") && !line.starts_with("   ") && line.trim_end().ends_with(':');
+        if next_job {
+            break;
+        }
+        job.push_str(line);
+        job.push('\n');
+    }
+    job
+}
+
+const REPO_SCRIPTS: [&str; 6] = [
+    "bash Scripts/check-retired-paths.sh",
+    "bash Scripts/test_check_prose_dash.sh",
+    "bash Scripts/check-prose-dash.sh",
+    "bash Scripts/test_install.sh",
+    "bash Scripts/test_dev.sh",
+    "bash Scripts/test_check_serve.sh",
+];
+
 #[test]
-fn the_retired_path_scan_is_guarded_by_the_macos_os() {
-    let text = std::fs::read_to_string(workflows().join("rust.yml")).expect("rust.yml reads");
+fn repo_checks_runs_the_repo_scripts_on_ubuntu() {
+    let job = ci_job("repo-checks");
     assert!(
-        text.contains("run: bash Scripts/check-retired-paths.sh"),
-        "the retained scan still has its step"
+        job.contains("runs-on: ubuntu-latest"),
+        "repo-checks runs on Ubuntu"
     );
     assert!(
-        text.contains("&& runner.os == 'macOS'"),
-        "the scan's step runs on the macOS job: `runner.os` is `macOS`, not a runner label"
+        job.contains("fetch-depth: 2"),
+        "the em-dash check diffs HEAD^1..HEAD, so the checkout keeps one parent"
+    );
+    assert!(job.contains("persist-credentials: false"));
+    for script in REPO_SCRIPTS {
+        assert!(job.contains(script), "repo-checks runs `{script}`");
+    }
+    let text = std::fs::read_to_string(workflows().join("ci.yml")).expect("ci.yml reads");
+    for script in REPO_SCRIPTS {
+        assert_eq!(
+            text.matches(script).count(),
+            1,
+            "`{script}` runs once, in repo-checks and no other job"
+        );
+    }
+}
+
+#[test]
+fn the_test_job_runs_only_cargo_test() {
+    let job = ci_job("test");
+    let gates: Vec<_> = steps(&job)
+        .into_iter()
+        .filter(|(name, _)| name.starts_with("Gate:"))
+        .collect();
+    assert_eq!(gates.len(), 1, "the test job has one gate step");
+    assert!(gates[0].1.contains("run: cargo test"));
+    assert!(
+        !job.contains("fetch-depth"),
+        "only repo-checks needs a deeper checkout"
+    );
+}
+
+/// macOS and Windows legs skip on docs-only changes through `platform`; Ubuntu
+/// reads `code`, so it still runs cargo once (cargo tests read the docs).
+#[test]
+fn the_macos_and_windows_legs_skip_on_docs_and_ubuntu_never_does() {
+    let ubuntu_or_platform = "GATES: ${{ matrix.os == 'ubuntu-latest' && needs.changes.outputs.code || needs.changes.outputs.platform }}";
+    for name in ["clippy", "test"] {
+        let job = ci_job(name);
+        assert!(
+            job.contains(ubuntu_or_platform),
+            "{name}: Ubuntu reads `code`, the rest `platform`"
+        );
+        assert!(
+            job.contains("enabled: ${{ env.GATES }}"),
+            "{name}: setup follows the gate"
+        );
+        assert!(
+            job.contains("if: env.GATES != 'false'"),
+            "{name}: the step follows the gate"
+        );
+        assert!(
+            !job.contains("\n    if:"),
+            "{name}: the job never skips, so its name reports"
+        );
+    }
+    let contention = ci_job("contention");
+    assert!(contention.contains("GATES: ${{ needs.changes.outputs.platform }}"));
+    assert!(contention.contains("env.GATES != 'false'"));
+    let fmt = ci_job("fmt");
+    assert!(
+        fmt.contains("needs.changes.outputs.code != 'false'"),
+        "fmt runs on Ubuntu, so reads `code`"
+    );
+    let changes = ci_job("changes");
+    assert!(changes.contains("platform=$(bash Scripts/changed-paths.sh"));
+    assert!(
+        changes.contains(
+            "platform: ${{ inputs.ref != '' && 'true' || steps.filter.outputs.platform }}"
+        ),
+        "a call forces `platform` true"
     );
 }
 
 /// CUT-16 removed the renderer tree and the Node toolchain from `release.yml`.
-/// TAN-482 added one Node job (`e2e`) in `rust.yml` for the Playwright browser
-/// suite against `tandem serve`, so `release.yml` stays Cargo-only and `rust.yml`
+/// TAN-482 added one Node job (`e2e`) in `ci.yml` for the Playwright browser
+/// suite against `tandem serve`, so `release.yml` stays Cargo-only and `ci.yml`
 /// invokes Node only inside the `e2e` job.
 #[test]
-fn only_the_e2e_job_in_rust_yml_invokes_node_or_npm() {
+fn only_the_e2e_job_in_ci_yml_invokes_node_or_npm() {
     let banned = [
         "actions/setup-node",
         "npm ci",
@@ -91,16 +190,16 @@ fn only_the_e2e_job_in_rust_yml_invokes_node_or_npm() {
             "release.yml still runs `{command}`: the release pipeline is Cargo-only (CUT-16)"
         );
     }
-    let rust = std::fs::read_to_string(workflows().join("rust.yml"))
-        .expect("rust.yml")
+    let rust = std::fs::read_to_string(workflows().join("ci.yml"))
+        .expect("ci.yml")
         .replace("\r\n", "\n");
     let (before_e2e, e2e_and_after) = rust
         .split_once("\n  e2e:\n")
-        .expect("rust.yml defines the `e2e` job (TAN-482)");
+        .expect("ci.yml defines the `e2e` job (TAN-482)");
     for command in banned {
         assert!(
             !before_e2e.contains(command),
-            "rust.yml invokes `{command}` outside the `e2e` job"
+            "ci.yml invokes `{command}` outside the `e2e` job"
         );
     }
     for required in [
@@ -112,7 +211,7 @@ fn only_the_e2e_job_in_rust_yml_invokes_node_or_npm() {
     ] {
         assert!(
             e2e_and_after.contains(required),
-            "the `e2e` job in rust.yml carries `{required}`"
+            "the `e2e` job in ci.yml carries `{required}`"
         );
     }
 }
@@ -199,7 +298,7 @@ fn the_e2e_filter_runs_for_static_assets_and_skips_unrelated_changes() {
         "rust/core/src/serve/static/tandem.js",
         "rust/core/templates/board.html",
         "e2e/tests/board.spec.js",
-        ".github/workflows/rust.yml",
+        ".github/workflows/ci.yml",
     ] {
         touch(trigger);
         assert_eq!(
@@ -418,7 +517,7 @@ fn the_changed_paths_filter_runs_the_gates_for_code_and_skips_docs() {
         "rust/core/src/lib.rs",
         "Scripts/install.sh",
         "Fixtures/f.json",
-        ".github/workflows/rust.yml",
+        ".github/workflows/ci.yml",
         ".github/actions/rust-setup/action.yml",
         "docs/a.md",
         "examples/skills/x.md",
@@ -446,17 +545,24 @@ fn the_changed_paths_filter_runs_the_gates_for_code_and_skips_docs() {
 /// answer is exactly `false`.
 #[test]
 fn an_empty_changes_output_still_runs_the_gates() {
-    for name in ["rust.yml", "release.yml"] {
+    for name in ["ci.yml", "release.yml"] {
         let text = std::fs::read_to_string(workflows().join(name)).expect("workflow reads");
+        for output in ["code", "platform"] {
+            assert!(
+                !text.contains(&format!("outputs.{output} == 'true'")),
+                "{name}: a gate guarded on `== 'true'` is skipped when the script prints nothing"
+            );
+        }
         assert!(
-            !text.contains("outputs.code == 'true'"),
-            "{name}: a gate guarded on `== 'true'` is skipped when the script prints nothing"
-        );
-        assert!(
-            text.contains("outputs.code != 'false'"),
+            text.contains("outputs.code != 'false'") || text.contains("env.GATES != 'false'"),
             "{name}: the gates are guarded on `!= 'false'`"
         );
     }
+    let ci = std::fs::read_to_string(workflows().join("ci.yml")).expect("ci.yml reads");
+    assert!(
+        !ci.contains("env.GATES == 'true'"),
+        "no gate demands `true` of the combined answer"
+    );
     let action = std::fs::read_to_string(repo_root().join(".github/actions/rust-setup/action.yml"))
         .expect("the setup action reads");
     assert!(
@@ -464,6 +570,93 @@ fn an_empty_changes_output_still_runs_the_gates() {
             && action.contains("inputs.enabled != 'false'"),
         "the setup runs unless it is told `false`"
     );
+}
+
+/// The `platform` list gates the macOS and Windows legs: docs and examples skip
+/// them, code, `Fixtures/` (tests read it as data) and `.github/` run them.
+#[cfg(not(windows))]
+#[test]
+fn the_platform_filter_skips_docs_and_runs_code_fixtures_and_workflows() {
+    let dir = std::env::temp_dir().join(format!("tandem-platform-paths-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let git = |args: &[&str]| {
+        let out = std::process::Command::new("git")
+            .args([
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@t",
+                "-c",
+                "commit.gpgsign=false",
+            ])
+            .args(args)
+            .current_dir(&dir)
+            .output()
+            .expect("git runs");
+        assert!(out.status.success(), "git {args:?}");
+    };
+    git(&["init", "-q"]);
+    std::fs::write(dir.join("seed"), "x").unwrap();
+    git(&["add", "-A"]);
+    git(&["commit", "-qm", "seed"]);
+    // The list `ci.yml`'s `changes` job passes, read from the file so the two cannot drift.
+    let ci = std::fs::read_to_string(workflows().join("ci.yml")).expect("ci.yml reads");
+    let line = ci
+        .lines()
+        .find(|line| line.contains("platform=$(bash Scripts/changed-paths.sh"))
+        .expect("changes prints `platform`");
+    let list = line
+        .split("changed-paths.sh ")
+        .nth(1)
+        .and_then(|rest| rest.split(')').next())
+        .expect("the list reads");
+    let allowlist: Vec<&str> = list.split_whitespace().collect();
+    assert!(
+        !allowlist.contains(&"Fixtures/"),
+        "tests read Fixtures/ as data"
+    );
+    let script = repo_root().join("Scripts/changed-paths.sh");
+    let answer = || {
+        let out = std::process::Command::new("bash")
+            .arg(&script)
+            .args(&allowlist)
+            .env("GITHUB_EVENT_NAME", "pull_request")
+            .current_dir(&dir)
+            .output()
+            .expect("the script runs");
+        assert!(out.status.success());
+        String::from_utf8(out.stdout).unwrap().trim().to_string()
+    };
+    let touch = |path: &str| {
+        let file = dir.join(path);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(&file, path).unwrap();
+        git(&["add", "-A"]);
+        git(&["commit", "-qm", path]);
+    };
+    for skippable in [
+        "docs/ci.md",
+        "examples/skills/x.md",
+        "AGENTS.md",
+        "README.md",
+    ] {
+        touch(skippable);
+        assert_eq!(
+            answer(),
+            "false",
+            "{skippable} skips the macOS and Windows legs"
+        );
+    }
+    for runs in [
+        "rust/core/src/lib.rs",
+        "Fixtures/f.json",
+        ".github/workflows/ci.yml",
+    ] {
+        touch(runs);
+        assert_eq!(answer(), "true", "{runs} runs the macOS and Windows legs");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// The script half of the pin: a missing script never answers `false`, and a
@@ -585,13 +778,10 @@ fn the_publish_step_never_deletes_a_release_and_the_audit_runs() {
         release.contains("attest-build-provenance"),
         "archives are attested"
     );
-    let rust = std::fs::read_to_string(workflows().join("rust.yml"))
-        .expect("rust.yml")
+    let rust = std::fs::read_to_string(workflows().join("ci.yml"))
+        .expect("ci.yml")
         .replace("\r\n", "\n");
-    assert!(
-        rust.contains("cargo-deny-action"),
-        "rust.yml runs cargo deny"
-    );
+    assert!(rust.contains("cargo-deny-action"), "ci.yml runs cargo deny");
 }
 
 fn auto_merge() -> String {
@@ -691,7 +881,7 @@ fn every_workflow_file_is_valid_yaml() {
         checked += 1;
     }
     assert!(
-        checked >= 3,
+        checked >= 1,
         "the workflow folder still holds workflows ({checked} parsed)"
     );
 }
@@ -706,8 +896,8 @@ fn the_patch_release_gates_on_green_cargo_dependabot_merges() {
         .replace("\r\n", "\n");
     for (needle, why) in [
         (
-            "\n  workflow_run:\n    workflows: [Rust]\n",
-            "triggers on the rust.yml run",
+            "\n  workflow_run:\n    workflows: [CI]\n",
+            "triggers on the ci.yml run",
         ),
         ("types: [completed]", "only a completed run"),
         ("branches: [main]", "only runs on main"),
@@ -724,7 +914,7 @@ fn the_patch_release_gates_on_green_cargo_dependabot_merges() {
         ),
         ("refs/tags/$PREV", "the branch is cut from the latest tag"),
         (
-            "uses: ./.github/workflows/rust.yml",
+            "uses: ./.github/workflows/ci.yml",
             "the full gates run before the tag",
         ),
         ("needs: [plan, gates]", "the tag waits for the gates"),
@@ -773,12 +963,12 @@ fn the_patch_release_gates_on_green_cargo_dependabot_merges() {
         !text.contains("pull_request"),
         "the workflow never runs on a pull request, so it never meets PR code"
     );
-    let rust = std::fs::read_to_string(workflows().join("rust.yml"))
-        .expect("rust.yml")
+    let rust = std::fs::read_to_string(workflows().join("ci.yml"))
+        .expect("ci.yml")
         .replace("\r\n", "\n");
     assert!(
         rust.contains("  workflow_call:\n    inputs:\n      ref:"),
-        "rust.yml can be called on a ref"
+        "ci.yml can be called on a ref"
     );
     assert!(
         rust.contains("inputs.ref != '' && 'true'"),

@@ -1,6 +1,6 @@
 # Tandem
 
-[![CI](https://github.com/gianniacquisto/tandem/actions/workflows/rust.yml/badge.svg?branch=main&event=push)](https://github.com/gianniacquisto/tandem/actions/workflows/rust.yml?query=branch%3Amain+event%3Apush)
+[![CI](https://github.com/gianniacquisto/tandem/actions/workflows/ci.yml/badge.svg?branch=main&event=push)](https://github.com/gianniacquisto/tandem/actions/workflows/ci.yml?query=branch%3Amain+event%3Apush)
 [![Release](https://img.shields.io/github/v/release/gianniacquisto/tandem?sort=semver)](https://github.com/gianniacquisto/tandem/releases/latest)
 [![Licence](https://img.shields.io/badge/licence-AGPL--3.0--only-6b8f71)](LICENSE)
 
