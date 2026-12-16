@@ -1349,6 +1349,7 @@ test.describe('Tandem serve browser suite', () => {
         await expect(note).toBeVisible();
         await note.click();
         await page.keyboard.press(TOP);
+        await page.waitForTimeout(60);
         for (const key of keys) {
           if (key.length === 1) await page.keyboard.type(key);
           else await page.keyboard.press(key);
@@ -1356,7 +1357,7 @@ test.describe('Tandem serve browser suite', () => {
           await page.waitForTimeout(60);
         }
         await expect.poll(() => srv.readNote().replace(/\n$/, ''), { timeout: 10000 }).toBe(after);
-        if (title.startsWith('29.1')) {
+        if (title.startsWith('29.1 ')) {
           // Undo is its own step and brings the markers back.
           await page.keyboard.press('ControlOrMeta+z');
           await expect.poll(() => srv.readNote().replace(/\n$/, ''), { timeout: 10000 }).toBe(before);
@@ -1407,6 +1408,7 @@ test.describe('Tandem serve browser suite', () => {
       await expect(note).toBeVisible();
       await note.click();
       await page.keyboard.press(TOP);
+      await page.waitForTimeout(60);
       await page.keyboard.press(END);
       const seen = await note.evaluate((node) => {
         const enter = new KeyboardEvent('keydown', { key: 'Enter', keyCode: 229, bubbles: true, cancelable: true });

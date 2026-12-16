@@ -1911,7 +1911,35 @@
     if (shown !== '' && shown === this.root.innerText.replace(/\n$/, '')) {
       return { start: 0, end: this.text.length, backward: selection.backward };
     }
-    return selection;
+    // An edge the browser parks beside a hidden marker (after the last drawn
+    // character, say) does not take the marker: the author never saw it.
+    var hidden = this.hiddenRuns();
+    var start = selection.start;
+    var end = selection.end;
+    var inside = function (at) {
+      for (var i = 0; i < hidden.length; i += 1) if (at >= hidden[i][0] && at < hidden[i][1]) return hidden[i];
+      return null;
+    };
+    var run;
+    while (start < end && (run = inside(start))) start = Math.min(run[1], end);
+    while (end > start && (run = inside(end - 1))) end = Math.max(run[0], start);
+    return { start: start, end: end, backward: selection.backward };
+  };
+
+  // The model offsets [from, to) of the text the page hides: markers off the
+  // active line.
+  Live.prototype.hiddenRuns = function () {
+    var runs = [];
+    var walker = document.createTreeWalker(this.root, NodeFilter.SHOW_TEXT);
+    var seen = 0;
+    var node;
+    while ((node = walker.nextNode())) {
+      var length = node.nodeValue.length;
+      var host = node.parentElement;
+      if (length && host && host !== this.root && getComputedStyle(host).display === 'none') runs.push([seen, seen + length]);
+      seen += length;
+    }
+    return runs;
   };
 
   // Deletes and replacements are made on the model, so a hidden marker the
