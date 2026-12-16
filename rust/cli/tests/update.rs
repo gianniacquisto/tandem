@@ -2,15 +2,18 @@
 //! the refusals, `--check` against a loopback release fixture, the usage
 //! failure, and the notice staying silent off a terminal.
 //!
-//! The replace itself needs a release-stamped binary; it is covered at the
+//! The verb's replace needs a release-stamped binary, so it is covered at the
 //! core seam (`rust/core/src/update/tests.rs`), where the apply takes its
-//! target as a parameter.
+//! target as a parameter, and end to end by `Scripts/test_update.ps1` in the
+//! Windows build job. This suite adds the one thing only Windows can show:
+//! replacing a `tandem.exe` that a `tandem serve` is running (TAN-969).
 
+use std::collections::HashMap;
 use std::fs;
-use std::io::{BufRead, BufReader, Write};
-use std::net::TcpListener;
-use std::path::PathBuf;
-use std::process::{Command, Output};
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::{TcpListener, TcpStream};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 const BINARY: &str = env!("CARGO_BIN_EXE_tandem");
@@ -89,7 +92,6 @@ fn text(bytes: &[u8]) -> String {
     String::from_utf8_lossy(bytes).into_owned()
 }
 
-#[cfg(unix)]
 #[test]
 fn update_refuses_on_a_dev_build() {
     if option_env!("TANDEM_VERSION").is_some() {
@@ -101,7 +103,12 @@ fn update_refuses_on_a_dev_build() {
     assert!(output.stdout.is_empty(), "{}", text(&output.stdout));
     let stderr = text(&output.stderr);
     assert!(stderr.contains("built from source"), "{stderr}");
-    assert!(stderr.contains("install.sh"), "{stderr}");
+    let installer = if cfg!(windows) {
+        "install.ps1"
+    } else {
+        "install.sh"
+    };
+    assert!(stderr.contains(installer), "{stderr}");
     assert_eq!(stderr.trim().lines().count(), 1, "{stderr}");
 }
 
@@ -225,4 +232,200 @@ fn a_leaked_check_variable_does_not_swallow_a_verb() {
         "{}",
         text(&output.stdout)
     );
+}
+
+// MARK: - Replacing a running binary
+
+/// A loopback server answering each path from a table, `Connection: close`.
+fn serve_routes(routes: HashMap<String, Vec<u8>>) -> String {
+    let listener = TcpListener::bind(("127.0.0.1", 0)).expect("a loopback port binds");
+    let port = listener.local_addr().expect("a bound address").port();
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { continue };
+            let mut reader = BufReader::new(stream.try_clone().expect("a stream clones"));
+            let mut request = String::new();
+            let _ = reader.read_line(&mut request);
+            loop {
+                let mut header = String::new();
+                match reader.read_line(&mut header) {
+                    Ok(0) | Err(_) => break,
+                    Ok(_) if header == "\r\n" => break,
+                    Ok(_) => {}
+                }
+            }
+            let path = request.split(' ').nth(1).unwrap_or("");
+            let (status, body) = match routes.get(path) {
+                Some(body) => ("200 OK", body.as_slice()),
+                None => ("404 Not Found", &b"not found"[..]),
+            };
+            let head = format!(
+                "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                body.len()
+            );
+            let _ = stream.write_all(head.as_bytes());
+            let _ = stream.write_all(body);
+        }
+    });
+    format!("http://127.0.0.1:{port}/releases")
+}
+
+/// A `tandem serve` started from `exe`, killed when dropped.
+struct RunningServe {
+    child: std::process::Child,
+    port: u16,
+}
+
+impl RunningServe {
+    fn start(exe: &Path, home: &Path) -> Self {
+        let mut command = Command::new(exe);
+        command
+            .arg("--home")
+            .arg(home)
+            .args(["serve", "--port", "0", "--host", "127.0.0.1"])
+            .env("TANDEM_HOME", home)
+            .env("TANDEM_NO_UPDATE_CHECK", "1")
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::inherit());
+        let mut child = command.spawn().expect("the server starts");
+        let mut output = BufReader::new(child.stdout.take().expect("stdout is piped"));
+        let mut line = String::new();
+        output
+            .read_line(&mut line)
+            .expect("the listening line is readable");
+        // The log goes to stdout; an undrained pipe would stall the server.
+        std::thread::spawn(move || for _ in output.lines() {});
+        let port = line
+            .trim()
+            .rsplit(':')
+            .next()
+            .and_then(|port| port.parse::<u16>().ok())
+            .unwrap_or_else(|| panic!("the server prints its address: {line:?}"));
+        Self { child, port }
+    }
+
+    /// The status line of `GET /health`.
+    fn health(&self) -> String {
+        let mut stream = TcpStream::connect(("127.0.0.1", self.port)).expect("the server accepts");
+        stream
+            .set_read_timeout(Some(std::time::Duration::from_secs(30)))
+            .expect("the read timeout sets");
+        let request = format!(
+            "GET /health HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nConnection: close\r\n\r\n",
+            self.port
+        );
+        stream
+            .write_all(request.as_bytes())
+            .expect("the request is sent");
+        let mut raw = String::new();
+        stream.read_to_string(&mut raw).expect("the answer reads");
+        raw.lines().next().unwrap_or("").to_string()
+    }
+}
+
+impl Drop for RunningServe {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+fn leftovers(dir: &Path) -> Vec<String> {
+    fs::read_dir(dir)
+        .expect("the dir reads")
+        .map(|entry| {
+            entry
+                .expect("an entry")
+                .file_name()
+                .to_string_lossy()
+                .into_owned()
+        })
+        .filter(|name| name.starts_with("tandem.exe.") && name.ends_with(".old"))
+        .collect()
+}
+
+/// Copy the binary to a scratch `tandem.exe`, run a serve from it, and apply a
+/// zip of the same binary over it, twice. `old_files` is how many renamed-aside
+/// leftovers each apply makes: one on Windows, none where the replace is the
+/// single atomic rename.
+fn replace_a_running_binary(old_files: usize) {
+    let scratch = home();
+    let exe = scratch.join("tandem.exe");
+    fs::copy(BINARY, &exe).expect("the binary copies");
+    let printed = Command::new(&exe)
+        .arg("--version")
+        .output()
+        .expect("the copy runs");
+    let printed = text(&printed.stdout);
+    let version = tandem_core::update::Version::parse(
+        printed
+            .trim()
+            .strip_prefix("tandem ")
+            .expect("a version line"),
+    )
+    .expect("the version parses");
+
+    let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    let options = zip::write::SimpleFileOptions::default()
+        .compression_method(zip::CompressionMethod::Deflated);
+    zip.start_file("tandem.exe", options)
+        .expect("a member starts");
+    zip.write_all(&fs::read(BINARY).expect("the binary reads"))
+        .expect("the member writes");
+    let archive = zip.finish().expect("the zip finishes").into_inner();
+    let name = tandem_core::update::archive_name(version, "windows-x86_64");
+    let digest: String = {
+        use sha2::{Digest, Sha256};
+        Sha256::digest(&archive)
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect()
+    };
+    let mut routes = HashMap::new();
+    routes.insert(
+        format!("/releases/download/v{version}/SHA256SUMS"),
+        format!("{digest}  {name}\n").into_bytes(),
+    );
+    routes.insert(format!("/releases/download/v{version}/{name}"), archive);
+    let base = serve_routes(routes);
+
+    let serve = RunningServe::start(&exe, &scratch.join("serve-home"));
+    assert!(serve.health().contains("200"), "{}", serve.health());
+
+    tandem_core::update::apply(&base, version, "windows-x86_64", &exe)
+        .expect("the running binary is replaced");
+    assert!(serve.health().contains("200"), "{}", serve.health());
+    assert_eq!(
+        leftovers(&scratch).len(),
+        old_files,
+        "{:?}",
+        leftovers(&scratch)
+    );
+    let again = Command::new(&exe)
+        .arg("--version")
+        .output()
+        .expect("it runs");
+    assert_eq!(text(&again.stdout).trim(), printed.trim());
+
+    // A second update does not trip over the first one's leftover.
+    tandem_core::update::apply(&base, version, "windows-x86_64", &exe)
+        .expect("a second update applies");
+    assert!(serve.health().contains("200"), "{}", serve.health());
+    assert_eq!(leftovers(&scratch).len(), old_files * 2);
+}
+
+#[cfg(windows)]
+#[test]
+fn a_running_tandem_exe_is_replaced_and_its_serve_keeps_answering() {
+    replace_a_running_binary(1);
+}
+
+/// The same flow where the replace is one atomic rename, so the shared steps
+/// (the zip, the digest, the smoke test, the serve) run on the builder's
+/// machine too.
+#[cfg(not(windows))]
+#[test]
+fn the_unix_replace_of_a_running_binary_leaves_no_leftover() {
+    replace_a_running_binary(0);
 }

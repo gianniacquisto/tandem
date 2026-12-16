@@ -26,6 +26,7 @@ serde_json.workspace = true
 serde_urlencoded.workspace = true
 sha2.workspace = true
 tar.workspace = true
+zip.workspace = true
 tokio.workspace = true
 tokio-stream.workspace = true
 # The serve's events and spans: the macros only. The subscriber is the cli's,

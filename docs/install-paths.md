@@ -27,7 +27,7 @@ It installs `tandem` into `~/.local/bin` and links `tandem-cli` to it, so both n
 
 ## Upgrade with `tandem update`
 
-On macOS and Linux an installed `tandem` updates itself:
+An installed `tandem` updates itself on macOS, Linux and Windows x86_64:
 
 ```sh
 tandem update                    # replace tandem with the newest release
@@ -35,7 +35,7 @@ tandem update --check            # only report whether a newer release exists
 tandem update --version 2.4.0    # a specific release; an older one needs --force
 ```
 
-It makes the same checks as the installer: this machine's archive, its own line in the release's `SHA256SUMS`, only the `tandem` member, and a `--version` smoke test of the new binary before it is renamed over the old one. Any failure leaves the old binary in place. It refuses, saying what to run instead, for a build from source, a binary in a directory it cannot write, or Windows, where `install.ps1 -Reinstall` stays the upgrade. The details, answers and exit codes are in the [CLI reference](cli.md#update). The installer's `--reinstall` below still works and does the same job.
+It makes the same checks as the installer: this machine's archive, its own line in the release's `SHA256SUMS`, only the `tandem` member (`tandem.exe` from the Windows zip), and a `--version` smoke test of the new binary before it is put in place. Any failure leaves the old binary in place. It refuses, saying what to run instead, for a build from source or a binary in a directory it cannot write. The details, answers and exit codes are in the [CLI reference](cli.md#update). The installer's `--reinstall` below still works and does the same job. On Windows, `update` works while `tandem serve` runs: see [Windows](#windows) for the rename it uses.
 
 A release-built `tandem-cli` also prints one line on stderr when a newer release exists, and the board shows the same line in its header to the owner and admins. To know that, Tandem contacts github.com at most once a day, in the background: from the CLI only when the command runs in a terminal, and from a release-built `tandem serve` in one background thread, never on a request and never from `/mcp`. The two share one cache, so one check serves both. Set `TANDEM_NO_UPDATE_CHECK=1` to turn the checks, the line and the board notice off ([the notice](cli.md#the-new-version-notice)).
 
@@ -104,7 +104,9 @@ irm https://github.com/gianniacquisto/tandem/releases/latest/download/install.ps
 .\install.ps1 -Reinstall          # replace an existing tandem.exe
 ```
 
-Without `-Reinstall` an existing `tandem.exe` is left alone, as with `install.sh`. Stop `tandem serve` first when replacing, because Windows will not overwrite a running executable. There is no `-Uninstall` yet: delete the folder and its user PATH entry. The zip can still be extracted by hand and checked against its `SHA256SUMS` line.
+Without `-Reinstall` an existing `tandem.exe` is left alone, as with `install.sh`. `install.ps1 -Reinstall` still works but needs `tandem serve` stopped first, because Windows will not overwrite a running executable.
+
+`tandem update` has no such need. It renames the running `tandem.exe` aside to `tandem.exe.<nonce>.old` in the same folder and moves the new one into its name, so the serve keeps running from the renamed file until you restart it. The `.old` file stays until the next `tandem update` (not `--check`) deletes it; a serve that still holds one only delays that. The user PATH is not touched. A `tandem.exe` from before this support cannot update itself on Windows: run `install.ps1 -Reinstall` once, and `tandem update` works from then on. There is no `-Uninstall` yet: delete the folder and its user PATH entry. The zip can still be extracted by hand and checked against its `SHA256SUMS` line.
 
 ## Verify by hand
 

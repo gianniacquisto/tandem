@@ -153,11 +153,53 @@ fn fake_binary(version: &str) -> Vec<u8> {
 }
 
 const PLATFORM: &str = "darwin-arm64";
+const WINDOWS: &str = "windows-x86_64";
+
+/// A `.zip` holding the named members, each a regular file unless its content
+/// is `None`, which makes it a directory. `renames` rewrite a name in the
+/// finished bytes, so a name the writer would refuse (a duplicate, a `..`)
+/// reaches the archive the way a hostile one would; each pair is the same length.
+fn zipped(members: &[(&str, Option<&[u8]>)], renames: &[(&str, &str)]) -> Vec<u8> {
+    let options = zip::write::SimpleFileOptions::default()
+        .compression_method(zip::CompressionMethod::Deflated);
+    let mut writer = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    for (name, content) in members {
+        match content {
+            Some(bytes) => {
+                writer.start_file(*name, options).expect("a member starts");
+                writer.write_all(bytes).expect("a member writes");
+            }
+            None => writer
+                .add_directory(*name, options)
+                .expect("a directory adds"),
+        }
+    }
+    let mut bytes = writer.finish().expect("the zip finishes").into_inner();
+    for (from, to) in renames {
+        assert_eq!(from.len(), to.len(), "a rename keeps the length");
+        let (from, to) = (from.as_bytes(), to.as_bytes());
+        let mut at = 0;
+        while at + from.len() <= bytes.len() {
+            if &bytes[at..at + from.len()] == from {
+                bytes[at..at + from.len()].copy_from_slice(to);
+                at += from.len();
+            } else {
+                at += 1;
+            }
+        }
+    }
+    bytes
+}
 
 /// A release of `version` whose archive is `archive` and whose manifest is
 /// `sums` (the archive's correct line when `None`).
 fn release(version: &str, archive: Vec<u8>, sums: Option<String>) -> Fixture {
-    let name = format!("tandem-{version}-{PLATFORM}.tar.gz");
+    release_on(PLATFORM, version, archive, sums)
+}
+
+/// The same, for the archive `platform` names.
+fn release_on(platform: &str, version: &str, archive: Vec<u8>, sums: Option<String>) -> Fixture {
+    let name = archive_name(self::version(version), platform);
     let sums = sums.unwrap_or_else(|| {
         format!(
             "{}  install.sh\n{}  {name}\n",
@@ -259,11 +301,32 @@ fn the_platform_names_follow_the_installer() {
     assert_eq!(platform("macos", "x86_64"), Some("darwin-x86_64"));
     assert_eq!(platform("linux", "x86_64"), Some("linux-x86_64"));
     assert_eq!(platform("linux", "aarch64"), Some("linux-arm64"));
-    assert_eq!(platform("windows", "x86_64"), None);
+    assert_eq!(platform("windows", "x86_64"), Some("windows-x86_64"));
+    assert_eq!(platform("windows", "aarch64"), None);
     assert_eq!(platform("freebsd", "x86_64"), None);
     assert_eq!(
         archive_name(version("3.1.0"), "linux-arm64"),
         "tandem-3.1.0-linux-arm64.tar.gz"
+    );
+    assert_eq!(
+        archive_name(version("3.1.0"), "windows-x86_64"),
+        "tandem-3.1.0-windows-x86_64.zip"
+    );
+}
+
+#[test]
+fn a_canonical_windows_path_prints_without_its_verbatim_prefix() {
+    assert_eq!(
+        display_path(Path::new(r"\\?\C:\Users\a\tandem.exe")),
+        r"C:\Users\a\tandem.exe"
+    );
+    assert_eq!(
+        display_path(Path::new(r"\\?\UNC\host\share\tandem.exe")),
+        r"\\?\UNC\host\share\tandem.exe"
+    );
+    assert_eq!(
+        display_path(Path::new("/usr/bin/tandem")),
+        "/usr/bin/tandem"
     );
 }
 
@@ -431,6 +494,244 @@ fn a_missing_release_fails_the_download_and_leaves_the_target() {
     let error = apply(&fixture.base, version("8.0.0"), PLATFORM, &target).expect_err("refused");
     assert!(matches!(error, UpdateError::Download(_)), "{error}");
     assert_untouched(&dir, &target);
+}
+
+// MARK: - The apply from a zip
+
+/// `apply` of a Windows zip over the standard installed target, which must
+/// refuse and leave it as it was.
+fn assert_zip_refused(archive: Vec<u8>) -> UpdateError {
+    let fixture = release_on(WINDOWS, "9.9.9", archive, None);
+    let (dir, target) = installed();
+    let error = apply(&fixture.base, version("9.9.9"), WINDOWS, &target).expect_err("refused");
+    assert_untouched(&dir, &target);
+    error
+}
+
+#[cfg(unix)]
+#[test]
+fn a_windows_zip_installs_its_tandem_exe_member() {
+    let archive = zipped(
+        &[
+            ("tandem.exe", Some(&fake_binary("9.9.9"))),
+            ("LICENSE", Some(b"the licence")),
+            ("NOTICE.txt", Some(b"the notice")),
+        ],
+        &[],
+    );
+    let fixture = release_on(WINDOWS, "9.9.9", archive, None);
+    let (dir, target) = installed();
+    apply(&fixture.base, version("9.9.9"), WINDOWS, &target).expect("the update applies");
+    assert_eq!(
+        fs::read(&target).expect("the target reads"),
+        fake_binary("9.9.9")
+    );
+    assert_eq!(names_in(&dir), vec!["tandem".to_string()]);
+}
+
+#[test]
+fn a_zip_without_tandem_exe_refuses_and_leaves_the_target() {
+    // `tandem` is the Unix member's name, not this archive's.
+    let error = assert_zip_refused(zipped(&[("tandem", Some(&fake_binary("9.9.9")))], &[]));
+    assert!(matches!(error, UpdateError::Archive(_)), "{error}");
+}
+
+#[test]
+fn a_zip_with_a_second_tandem_exe_refuses_and_leaves_the_target() {
+    let archive = zipped(
+        &[
+            ("tandem.exe", Some(&fake_binary("9.9.9"))),
+            ("tandem.exf", Some(b"evil")),
+        ],
+        &[("tandem.exf", "tandem.exe")],
+    );
+    let error = assert_zip_refused(archive);
+    assert!(matches!(error, UpdateError::Archive(_)), "{error}");
+}
+
+#[test]
+fn a_zip_with_an_unsafe_path_refuses_and_leaves_the_target() {
+    for (planted, unsafe_name) in [
+        ("xx/escape", "../escape"),
+        ("xxxxxxxxx", "/etc/evil"),
+        ("a_b/c", "a\\b/c"),
+        ("cx/evil", "C:/evil"),
+        ("a/xx/b", "a/../b"),
+    ] {
+        let archive = zipped(
+            &[
+                ("tandem.exe", Some(&fake_binary("9.9.9"))),
+                (planted, Some(b"outside")),
+            ],
+            &[(planted, unsafe_name)],
+        );
+        let error = assert_zip_refused(archive);
+        assert!(
+            matches!(error, UpdateError::Archive(_)),
+            "{unsafe_name}: {error}"
+        );
+    }
+}
+
+#[test]
+fn a_tandem_exe_that_is_not_a_regular_file_refuses() {
+    let error = assert_zip_refused(zipped(&[("tandem.exe", None)], &[]));
+    assert!(matches!(error, UpdateError::Archive(_)), "{error}");
+}
+
+#[test]
+fn an_encrypted_zip_member_refuses_and_leaves_the_target() {
+    let mut archive = zipped(&[("tandem.exe", Some(&fake_binary("9.9.9")))], &[]);
+    // Set the encrypted bit of the general-purpose flags in the local header
+    // (offset 6) and the central directory entry (offset 8).
+    for (signature, offset) in [([0x50, 0x4b, 0x03, 0x04], 6), ([0x50, 0x4b, 0x01, 0x02], 8)] {
+        let at = archive
+            .windows(4)
+            .position(|window| window == signature)
+            .expect("the header is there");
+        archive[at + offset] |= 1;
+    }
+    let error = assert_zip_refused(archive);
+    assert!(matches!(error, UpdateError::Archive(_)), "{error}");
+}
+
+#[test]
+fn a_zip_that_is_not_a_zip_refuses_and_leaves_the_target() {
+    let error = assert_zip_refused(b"not a zip at all".to_vec());
+    assert!(matches!(error, UpdateError::Archive(_)), "{error}");
+}
+
+#[test]
+fn a_windows_zip_with_a_wrong_digest_refuses_and_leaves_the_target() {
+    let archive = zipped(&[("tandem.exe", Some(&fake_binary("9.9.9")))], &[]);
+    let sums = format!("{}  tandem-9.9.9-{WINDOWS}.zip\n", "a".repeat(64));
+    let fixture = release_on(WINDOWS, "9.9.9", archive, Some(sums));
+    let (dir, target) = installed();
+    let error = apply(&fixture.base, version("9.9.9"), WINDOWS, &target).expect_err("refused");
+    assert!(matches!(error, UpdateError::DigestMismatch(_)), "{error}");
+    assert_untouched(&dir, &target);
+}
+
+// MARK: - The replace and the sweep
+
+/// A folder holding `tandem.exe` (the running one) and `new.exe` (its
+/// replacement).
+fn replace_dir() -> (PathBuf, PathBuf, PathBuf) {
+    let (dir, _) = installed();
+    let target = dir.join("tandem.exe");
+    fs::write(&target, b"the old binary").expect("the target is written");
+    fs::remove_file(dir.join("tandem")).expect("the default target goes");
+    let new = dir.join("new.exe");
+    fs::write(&new, b"the new binary").expect("the new file is written");
+    (dir, target, new)
+}
+
+fn leftovers(dir: &Path) -> Vec<String> {
+    names_in(dir)
+        .into_iter()
+        .filter(|name| is_leftover("tandem.exe", name))
+        .collect()
+}
+
+#[test]
+fn the_replace_moves_the_target_aside_and_the_new_file_in() {
+    let (dir, target, new) = replace_dir();
+    replace_aside(&new, &target, &|from, to| fs::rename(from, to)).expect("it replaces");
+    assert_eq!(fs::read(&target).expect("reads"), b"the new binary");
+    let aside = leftovers(&dir);
+    assert_eq!(aside.len(), 1, "{:?}", names_in(&dir));
+    assert_eq!(
+        fs::read(dir.join(&aside[0])).expect("the old file reads"),
+        b"the old binary"
+    );
+    assert!(!new.exists());
+}
+
+#[test]
+fn a_replace_that_cannot_place_the_new_file_puts_the_old_one_back() {
+    let (dir, target, new) = replace_dir();
+    let calls = AtomicUsize::new(0);
+    let error = replace_aside(&new, &target, &|from, to| {
+        if calls.fetch_add(1, Ordering::SeqCst) == 1 {
+            return Err(io::Error::other("the new file is held"));
+        }
+        fs::rename(from, to)
+    })
+    .expect_err("the placing fails");
+    assert!(matches!(error, UpdateError::Write(_)), "{error}");
+    assert!(error.to_string().contains("back in place"), "{error}");
+    assert_eq!(fs::read(&target).expect("reads"), b"the old binary");
+    assert!(leftovers(&dir).is_empty(), "{:?}", names_in(&dir));
+    assert_eq!(fs::read(&new).expect("reads"), b"the new binary");
+}
+
+#[test]
+fn a_failed_rollback_names_where_the_old_binary_is() {
+    let (dir, target, new) = replace_dir();
+    let calls = AtomicUsize::new(0);
+    let error = replace_aside(&new, &target, &|from, to| {
+        if calls.fetch_add(1, Ordering::SeqCst) >= 1 {
+            return Err(io::Error::other("held"));
+        }
+        fs::rename(from, to)
+    })
+    .expect_err("both moves fail");
+    let aside = leftovers(&dir);
+    assert_eq!(aside.len(), 1, "{:?}", names_in(&dir));
+    assert!(
+        error.to_string().contains(&aside[0]),
+        "the error names the old file: {error}"
+    );
+    assert_eq!(
+        fs::read(dir.join(&aside[0])).expect("the old file reads"),
+        b"the old binary"
+    );
+}
+
+#[test]
+fn a_replace_that_cannot_move_the_target_aside_changes_nothing() {
+    let (dir, target, new) = replace_dir();
+    let error = replace_aside(&new, &target, &|_, _| Err(io::Error::other("held")))
+        .expect_err("the first move fails");
+    assert!(matches!(error, UpdateError::Write(_)), "{error}");
+    assert_eq!(fs::read(&target).expect("reads"), b"the old binary");
+    assert!(leftovers(&dir).is_empty());
+}
+
+#[test]
+fn the_sweep_removes_only_leftovers_in_the_exact_shape() {
+    let (dir, target, _) = replace_dir();
+    let kept = [
+        "new.exe",
+        "tandem.exe.old",
+        "tandem.exe.0123456789ABCDEF.old",
+        "tandem.exe.0123456789abcde.old",
+        "tandem.exe.0123456789abcdef0.old",
+        "tandem.exe.0123456789abcdeg.old",
+        "tandem.exe.0123456789abcdef.old.bak",
+        "tandem.exe.0123456789abcdef",
+        "other.exe.0123456789abcdef.old",
+        "xtandem.exe.0123456789abcdef.old",
+    ];
+    for name in kept {
+        fs::write(dir.join(name), b"x").expect("a file is written");
+    }
+    // A directory in the exact shape stays.
+    fs::create_dir(dir.join("tandem.exe.fedcba9876543210.old")).expect("a dir is made");
+    for name in [
+        "tandem.exe.0123456789abcdef.old",
+        "tandem.exe.ffffffffffffffff.old",
+    ] {
+        fs::write(dir.join(name), b"x").expect("a leftover is written");
+    }
+    sweep_leftovers(&target);
+    let mut want: Vec<String> = kept.iter().map(|name| name.to_string()).collect();
+    want.push("tandem.exe".to_string());
+    want.push("tandem.exe.fedcba9876543210.old".to_string());
+    want.sort();
+    assert_eq!(names_in(&dir), want);
+    // A folder that is not there is not an error.
+    sweep_leftovers(&dir.join("nowhere").join("tandem.exe"));
 }
 
 // MARK: - The notice

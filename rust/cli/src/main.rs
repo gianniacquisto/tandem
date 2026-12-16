@@ -1686,6 +1686,15 @@ fn archive_failure(error: archive::ArchiveError) -> Failure {
 /// The installer one-liner the refusals point at.
 const INSTALLER: &str = "curl -fsSL https://github.com/gianniacquisto/tandem/releases/latest/download/install.sh | sh -s -- --reinstall";
 
+/// The same on Windows, where the installer is `install.ps1`.
+const INSTALLER_WINDOWS: &str = "irm https://github.com/gianniacquisto/tandem/releases/latest/download/install.ps1 -OutFile install.ps1; .\\install.ps1 -Reinstall";
+
+/// The running binary as the installer placed it, not the `tandem-cli` link
+/// that may have started us.
+fn installed_binary() -> std::io::Result<std::path::PathBuf> {
+    env::current_exe().and_then(|path| path.canonicalize())
+}
+
 /// How long the verb's own lookup may take; the human is waiting on it.
 const LOOKUP_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
 
@@ -1732,29 +1741,33 @@ fn self_update(args: &UpdateArgs) -> Result<(), Failure> {
             update_available: available,
         });
     }
-    if cfg!(windows) {
-        return Err(refuse(
-            "not on Windows yet; run the installer instead: irm \
-             https://github.com/gianniacquisto/tandem/releases/latest/download/install.ps1 \
-             -OutFile install.ps1; .\\install.ps1 -Reinstall"
-                .to_string(),
-        ));
-    }
     let Some(running) = update::stamped() else {
-        return Err(refuse(
+        let installer = if cfg!(windows) {
+            "install.ps1"
+        } else {
+            "install.sh"
+        };
+        return Err(refuse(format!(
             "this tandem was built from source, so it has no release to update from; rebuild \
-             it, or install a release with install.sh (docs/install-paths.md)"
-                .to_string(),
-        ));
+             it, or install a release with {installer} (docs/install-paths.md)"
+        )));
     };
     let Some(platform) = update::platform(env::consts::OS, env::consts::ARCH) else {
         return Err(refuse(format!(
-            "no release archive for {} {}; releases cover macOS arm64 and x86_64, and Linux \
-             x86_64 and arm64",
+            "no release archive for {} {}; releases cover macOS arm64 and x86_64, Linux \
+             x86_64 and arm64, and Windows x86_64",
             env::consts::OS,
             env::consts::ARCH
         )));
     };
+    // Earlier Windows updates left the binary they replaced beside this one,
+    // since a running `.exe` can be renamed but not deleted; this run removes
+    // them, even when it finds nothing to update.
+    if cfg!(windows)
+        && let Ok(exe) = installed_binary()
+    {
+        update::sweep_leftovers(&exe);
+    }
     let target = match args.version {
         Some(version) => version,
         None => update::latest(&base, LOOKUP_TIMEOUT).map_err(|e| refuse(e.to_string()))?,
@@ -1783,18 +1796,20 @@ fn self_update(args: &UpdateArgs) -> Result<(), Failure> {
         ),
         _ => {}
     }
-    // The installed file, not the `tandem-cli` link that may have started us.
-    let exe = env::current_exe()
-        .and_then(|path| path.canonicalize())
+    let exe = installed_binary()
         .map_err(|error| refuse(format!("cannot find the running binary: {error}")))?;
     let directory = exe
         .parent()
         .ok_or_else(|| refuse(format!("{} has no directory", exe.display())))?;
     if !update::writable(directory) {
+        let shown = update::display_path(directory);
+        let installer = if cfg!(windows) {
+            format!("{INSTALLER_WINDOWS} -InstallDir \"{shown}\"")
+        } else {
+            format!("{INSTALLER} --bin-dir {shown}")
+        };
         return Err(refuse(format!(
-            "cannot write to {}; run the installer instead: {INSTALLER} --bin-dir {}",
-            directory.display(),
-            directory.display()
+            "cannot write to {shown}; run the installer instead: {installer}"
         )));
     }
     update::apply(&base, target, platform, &exe).map_err(|e| refuse(e.to_string()))?;
