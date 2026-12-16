@@ -1369,7 +1369,9 @@ test.describe('Tandem serve browser suite', () => {
     });
   }
 
-  test('29.8 copy and cut carry the markdown, hidden markers included', async ({ page }, testInfo) => {
+  test('29.8 copy and cut carry the markdown, hidden markers included', async ({ page, browserName }, testInfo) => {
+    // Firefox hands a script-made DataTransfer back empty, so the synthetic copy cannot be read there.
+    test.skip(browserName === 'firefox', 'a synthetic ClipboardEvent keeps no data in Firefox');
     const srv = await startServer();
     try {
       srv.writeNote('see [docs](https://x.test/p)\nnext\n');
