@@ -11,9 +11,9 @@ Two workflows run the checks and the release. [`ci.yml`](../.github/workflows/ci
 | `fmt` | ubuntu | `cargo fmt --check` | `code` | yes |
 | `clippy (<os>)` | macos, ubuntu, windows | `cargo clippy -D warnings` | `code` on Ubuntu, `platform` elsewhere | yes, all three |
 | `test (<os>)` | macos, ubuntu, windows | `cargo test` and nothing else | `code` on Ubuntu, `platform` elsewhere | yes, all three |
-| `repo-checks` | ubuntu | The retired-path scan, the em-dash check and its test, the installer and stager suite, the dev-script suite, the plugin notice suite | none | yes, after the admin step below |
+| `repo-checks` | ubuntu | The retired-path scan, the em-dash check and its test, the installer and stager suite, the dev-script suite, the plugin notice suite | none | yes |
 | `contention (windows-latest)` | windows | Four store cases that flaked on this runner, ten times each | `platform` | yes, until the test suite review decides |
-| `e2e` | ubuntu | The Playwright browser suite in Chromium, Firefox and WebKit, with the report uploaded | `e2e` | yes, after the admin step below |
+| `e2e` | ubuntu | The Playwright browser suite in Chromium, Firefox and WebKit, with the report uploaded | `e2e` | yes |
 
 `release.yml`'s required check, `release`, is unchanged here.
 
@@ -31,7 +31,7 @@ A skipped leg still reports under its own name. The gate is on the steps and on 
 
 `main`'s branch protection matches required checks by job name only, and requires no up-to-date branch. Renaming a workflow file or its `name:` breaks nothing. Renaming a job does, and so does a required job that reports nowhere.
 
-Required: `fmt`, `clippy` and `test` on all three OSes, `contention (windows-latest)` and `release`. Adding `repo-checks` and `e2e` is an admin step after the first `main` run reports them (Settings, Branches). `release/*` requires the same checks, through its own rule. `deny` is not required on purpose: a new advisory would turn unrelated pull requests red, so it runs on every pull request and weekly instead. `contention` stays required until the test suite review (TAN-978) decides.
+Required: `fmt`, `clippy` and `test` on all three OSes, `contention (windows-latest)`, `repo-checks`, `e2e` and `release`. `release/*` requires the same checks, through its own rule. `deny` is not required on purpose: a new advisory would turn unrelated pull requests red, so it runs on every pull request and weekly instead. `contention` stays required until the test suite review (TAN-978) decides.
 
 ## Why `contention` exists
 

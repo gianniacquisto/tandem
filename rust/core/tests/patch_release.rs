@@ -337,7 +337,7 @@ fn merge_dependabot(dir: &Path, update_types: &[&str]) -> String {
     }
     message.push_str("...\n");
     git(dir, &["switch", "-q", "-c", "dependabot/cargo/dep", "main"]);
-    std::fs::write(dir.join("dep.txt"), "dep").unwrap();
+    std::fs::write(dir.join("Cargo.lock"), "dep").unwrap();
     git(dir, &["add", "-A"]);
     git(
         dir,
@@ -408,7 +408,7 @@ fn patch_check_refuses_an_update_with_no_known_type() {
 #[test]
 fn patch_check_reads_a_merge_that_is_a_single_commit() {
     let dir = repo("check-squash");
-    std::fs::write(dir.join("dep.txt"), "dep").unwrap();
+    std::fs::write(dir.join("Cargo.lock"), "dep").unwrap();
     git(&dir, &["add", "-A"]);
     git(
         &dir,
@@ -423,6 +423,135 @@ fn patch_check_reads_a_merge_that_is_a_single_commit() {
     let run = sh(&dir, "patch-check.sh", &["HEAD"]);
     assert!(run.ok, "{}", run.stderr);
     assert!(run.stdout.contains("semver-major"), "{:?}", run.stdout);
+}
+
+/// A person can push to a Dependabot branch; a patch carries only dependencies.
+#[test]
+fn patch_check_refuses_a_change_outside_the_cargo_files() {
+    let dir = repo("check-extra");
+    std::fs::write(dir.join("src.rs"), "x").unwrap();
+    std::fs::write(dir.join("Cargo.lock"), "x").unwrap();
+    git(&dir, &["add", "-A"]);
+    let message = "Bump\n\n- dependency-name: dep\n  update-type: version-update:semver-patch";
+    let author = "--author=dependabot[bot] <support@github.com>";
+    git(&dir, &["commit", "-q", author, "-m", message]);
+    let run = sh(&dir, "patch-check.sh", &["HEAD"]);
+    assert!(run.ok, "{}", run.stderr);
+    assert!(run.stdout.contains("src.rs"), "{:?}", run.stdout);
+}
+
+/// A crate in `rust/` with no registry dependency, so cargo needs no network.
+/// `lock` is the version its lock records.
+fn write_crate(dir: &Path, version: &str, lock: &str) {
+    std::fs::create_dir_all(dir.join("rust/src")).unwrap();
+    std::fs::write(dir.join("rust/src/lib.rs"), "").unwrap();
+    std::fs::write(
+        dir.join("rust/Cargo.toml"),
+        format!("[package]\nname = \"a\"\nversion = \"{version}\"\nedition = \"2021\"\n"),
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("rust/Cargo.lock"),
+        format!("version = 4\n\n[[package]]\nname = \"a\"\nversion = \"{lock}\"\n"),
+    )
+    .unwrap();
+    git(dir, &["add", "-A"]);
+    git(dir, &["commit", "-q", "-m", &format!("crate {version}")]);
+}
+
+fn apply(dir: &Path, sha: &str, branch: &str) -> Run {
+    // From outside the checkout, as the workflow runs it. Git reads the
+    // committer from the repository's config here.
+    git(dir, &["config", "user.name", "t"]);
+    git(dir, &["config", "user.email", "t@example.com"]);
+    git(dir, &["config", "commit.gpgsign", "false"]);
+    let run = sh(dir, "patch-apply.sh", &[sha, "v1.0.0", branch]);
+    assert!(git(dir, &["status", "--porcelain"]).is_empty());
+    run
+}
+
+#[test]
+fn patch_apply_picks_only_the_merge_and_a_second_run_makes_the_same_commit() {
+    let dir = repo("apply-pick");
+    write_crate(&dir, "0.1.0", "0.1.0");
+    git(&dir, &["tag", "v1.0.0"]);
+    std::fs::write(dir.join("unreleased.txt"), "x").unwrap();
+    git(&dir, &["add", "-A"]);
+    git(&dir, &["commit", "-q", "-m", "feature"]);
+    write_crate(&dir, "0.2.0", "0.2.0");
+    // `cherry-pick -m 1` needs a merge, which is what a PR leaves.
+    let tip = git(&dir, &["rev-parse", "HEAD"]);
+    git(&dir, &["reset", "-q", "--hard", "HEAD^"]);
+    git(&dir, &["merge", "-q", "--no-ff", "-m", "Merge #2", &tip]);
+    let sha = git(&dir, &["rev-parse", "HEAD"]);
+
+    let run = apply(&dir, &sha, "one");
+    assert!(run.ok, "{}", run.stderr);
+    assert_eq!(run.stdout.trim(), "the cherry-pick applied");
+    assert!(!dir.join("unreleased.txt").exists(), "unreleased work");
+    let body = git(&dir, &["log", "-1", "--format=%B"]);
+    assert!(body.contains(&format!("(cherry picked from commit {sha})")));
+
+    let again = apply(&dir, &sha, "two");
+    assert!(again.ok, "{}", again.stderr);
+    assert_eq!(
+        git(&dir, &["rev-parse", "one"]),
+        git(&dir, &["rev-parse", "two"]),
+        "a re-run pushes the same commit"
+    );
+}
+
+/// The pick is clean for git, but the lock it leaves does not fit.
+#[test]
+fn patch_apply_rebuilds_a_lock_that_picks_cleanly_but_does_not_fit() {
+    let dir = repo("apply-stale");
+    write_crate(&dir, "0.1.0", "0.1.0");
+    git(&dir, &["tag", "v1.0.0"]);
+    write_crate(&dir, "0.2.0", "0.1.0");
+    let tip = git(&dir, &["rev-parse", "HEAD"]);
+    git(&dir, &["reset", "-q", "--hard", "HEAD^"]);
+    git(&dir, &["merge", "-q", "--no-ff", "-m", "Merge #2", &tip]);
+    let sha = git(&dir, &["rev-parse", "HEAD"]);
+
+    let run = apply(&dir, &sha, "one");
+    assert!(run.ok, "{}", run.stderr);
+    assert!(run.stdout.contains("does not fit"), "{}", run.stdout);
+    let lock = std::fs::read_to_string(dir.join("rust/Cargo.lock")).unwrap();
+    assert!(lock.contains("version = \"0.2.0\""), "{lock}");
+    let body = git(&dir, &["log", "-1", "--format=%B"]);
+    assert!(body.contains(&format!("(cherry picked from commit {sha})")));
+}
+
+#[test]
+fn patch_apply_fails_and_leaves_the_line_as_it_was() {
+    let dir = repo("apply-fail");
+    write_crate(&dir, "0.1.0", "0.1.0");
+    git(&dir, &["tag", "v1.0.0"]);
+    write_crate(&dir, "0.2.0", "0.2.0");
+    write_crate(&dir, "0.3.0", "0.3.0");
+    let tip = git(&dir, &["rev-parse", "HEAD"]);
+    git(&dir, &["reset", "-q", "--hard", "HEAD^"]);
+    git(&dir, &["merge", "-q", "--no-ff", "-m", "Merge #3", &tip]);
+    let sha = git(&dir, &["rev-parse", "HEAD"]);
+
+    let run = apply(&dir, &sha, "one");
+    assert_eq!(run.code, 1, "{}", run.stdout);
+    assert_eq!(
+        git(&dir, &["rev-parse", "one"]),
+        git(&dir, &["rev-parse", "v1.0.0"])
+    );
+}
+
+/// A patch tagged on `main` by hand is not on the line.
+#[test]
+fn patch_tag_refuses_a_line_that_lacks_the_latest_tag() {
+    let dir = patched_history("tag-hand-cut");
+    git(&dir, &["tag", "v1.0.2", "main"]);
+    let e = merge_pr(&dir, 4, "dependabot/cargo/other", "other.txt");
+    let merge = backport(&dir, 5, 4, &e);
+    let run = sh(&dir, "patch-tag.sh", &[&merge, "release/1.0"]);
+    assert_eq!(run.code, 1, "{}", run.stderr);
+    assert!(run.stderr.contains("does not hold"), "{}", run.stderr);
 }
 
 /// A scratch repo whose marketplace manifest pins `reference` (TAN-983).

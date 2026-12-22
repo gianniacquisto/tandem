@@ -8,7 +8,7 @@ name: patch-backport
 # is needed. The merge is cherry-picked onto a `backport/X.Y/pr-N` branch and
 # opened as a PR into it. The PR's checks run that branch's own ci.yml and
 # scripts, never main's, and it merges itself once they pass. patch-tag.yml
-# then tags the merge. The tag is the version authority; rust/Cargo.toml is not
+# then tags the merge within the hour. The tag is the version authority; rust/Cargo.toml is not
 # read.
 #
 # The writes use a GitHub App token, not GITHUB_TOKEN: a PR opened with
@@ -75,6 +75,7 @@ jobs:
       - name: Gate on a green cargo Dependabot merge
         id: gate
         run: |
+          set -o pipefail
           skip() { echo "No backport: $1" >> "$GITHUB_STEP_SUMMARY"; echo "go=false" >> "$GITHUB_OUTPUT"; exit 0; }
           if [ "$EVENT_NAME" = workflow_dispatch ]; then
             sha=$INPUT_SHA
@@ -102,7 +103,6 @@ jobs:
           echo "go=true" >> "$GITHUB_OUTPUT"
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
           echo "number=$number" >> "$GITHUB_OUTPUT"
-          echo "subject=$(git log -1 --format=%s "$sha")" >> "$GITHUB_OUTPUT"
 
       - name: Find the release line
         id: line
@@ -111,10 +111,17 @@ jobs:
           SHA: ${{ steps.gate.outputs.sha }}
           NUMBER: ${{ steps.gate.outputs.number }}
         run: |
+          set -o pipefail
           skip() { echo "No backport: $1" >> "$GITHUB_STEP_SUMMARY"; echo "go=false" >> "$GITHUB_OUTPUT"; exit 0; }
           # A tag pushed since the checkout counts.
           git fetch -q origin 'refs/tags/*:refs/tags/*'
-          out=$(sh Scripts/next-patch.sh "$SHA" 2>&1) || skip "PR #$NUMBER ($SHA): $out"
+          # Only 3 means there is nothing to do; anything else fails the run.
+          code=0
+          why=$(mktemp)
+          out=$(sh Scripts/next-patch.sh "$SHA" 2>"$why") || code=$?
+          cat "$why" >&2
+          [ "$code" -ne 3 ] || skip "PR #$NUMBER ($SHA): $(cat "$why")"
+          [ "$code" -eq 0 ] || exit "$code"
           prev=${out% *}
           line=${prev#v}
           line=${line%.*}
@@ -130,9 +137,29 @@ jobs:
           if [ -n "$(git log "$start" --fixed-strings --grep="(cherry picked from commit $SHA)" -n 1 --format=%H)" ]; then
             skip "PR #$NUMBER ($SHA) is already on $base."
           fi
-          # Any state: a backport a person closed stays closed.
-          url=$(gh pr list --head "$branch" --base "$base" --state all --json url --jq '.[0].url // empty')
-          [ -z "$url" ] || skip "PR #$NUMBER already has a backport PR: $url"
+          # A patch tagged off the line would make every later tag on it fail.
+          if ! git merge-base --is-ancestor "refs/tags/$prev" "$start"; then
+            echo "$prev is not on $base: a patch cut by hand is tagged on $base, not on main." | tee -a "$GITHUB_STEP_SUMMARY" >&2
+            exit 1
+          fi
+          # A backport a person closed stays closed. An open one with no
+          # auto-merge is what a failed run left: set it to merge below.
+          pr=$(gh pr list --head "$branch" --base "$base" --state all --json url,state,autoMergeRequest \
+            --jq '.[0] // empty | [.url, .state, (.autoMergeRequest != null)] | @tsv')
+          url=$(printf '%s' "$pr" | cut -f1)
+          case "$(printf '%s' "$pr" | cut -f2,3)" in
+            "") ;;
+            "OPEN	false") echo "resume=$url" >> "$GITHUB_OUTPUT" ;;
+            *) skip "PR #$NUMBER already has a backport PR: $url" ;;
+          esac
+          # Checks run against the line as it is now, so two open backports
+          # could merge into a tree nothing tested.
+          other=$(gh pr list --base "$base" --state open --json url,headRefName \
+            | jq -r --arg branch "$branch" '[.[] | select((.headRefName | startswith("backport/")) and .headRefName != $branch)] | first // empty | .url')
+          if [ -n "$other" ]; then
+            echo "PR #$NUMBER is not backported yet: $other is still open on $base. Merge or close it, then run this by hand for $SHA with dry_run off." | tee -a "$GITHUB_STEP_SUMMARY" >&2
+            exit 1
+          fi
           {
             echo "go=true"
             echo "prev=$prev"
@@ -143,7 +170,7 @@ jobs:
           } >> "$GITHUB_OUTPUT"
 
       - name: Set up the Rust toolchain
-        if: steps.line.outputs.go == 'true'
+        if: steps.line.outputs.go == 'true' && steps.line.outputs.resume == ''
         uses: ./.github/actions/rust-setup
         with:
           cache: "false"
@@ -151,51 +178,22 @@ jobs:
 
       - name: Apply the merge to the release line
         id: apply
-        if: steps.line.outputs.go == 'true'
+        if: steps.line.outputs.go == 'true' && steps.line.outputs.resume == ''
         env:
           SHA: ${{ steps.gate.outputs.sha }}
           NUMBER: ${{ steps.gate.outputs.number }}
-          SUBJECT: ${{ steps.gate.outputs.subject }}
           BASE: ${{ steps.line.outputs.base }}
           BRANCH: ${{ steps.line.outputs.branch }}
           START: ${{ steps.line.outputs.start }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          work=$(mktemp -d)
-          # The helper lives on main; the branch below is an older tree.
-          cp Scripts/lock-bumps.sh "$work/"
-          git switch -q --no-track -c "$BRANCH" "$START"
-
-          # The lock is what usually fails to apply: take the manifest changes
-          # and move only the bumped crates, never the whole lock.
-          rebuild() {
-            git diff "$SHA^1" "$SHA" -- '*Cargo.toml' > "$work/manifests.patch"
-            git show "$SHA^1:rust/Cargo.lock" > "$work/old.lock"
-            git show "$SHA:rust/Cargo.lock" > "$work/new.lock"
-            if [ -s "$work/manifests.patch" ]; then git apply "$work/manifests.patch" || return 1; fi
-            sh "$work/lock-bumps.sh" "$work/old.lock" "$work/new.lock" > "$work/bumps" || return 1
-            while read -r name old new; do
-              (cd rust && cargo update -p "$name@$old" --precise "$new") || return 1
-            done < "$work/bumps"
-            git diff --quiet && return 1
-            git add -A
-            git commit -q -m "$SUBJECT" -m "(cherry picked from commit $SHA)"
-          }
-
-          if git cherry-pick -x -m 1 "$SHA" >/dev/null 2>&1; then
-            mode="the cherry-pick applied"
-          else
-            git cherry-pick --abort || true
-            git reset -q --hard "$START"
-            if rebuild; then
-              mode="the cherry-pick did not apply, so the manifests were applied and the lock rebuilt for: $(tr '\n' ';' < "$work/bumps")"
-            else
-              git reset -q --hard "$START"
-              echo "No backport: PR #$NUMBER ($SHA) neither cherry-picks onto $BASE nor rebuilds its lock there." >> "$GITHUB_STEP_SUMMARY"
-              echo "go=false" >> "$GITHUB_OUTPUT"
-              exit 0
-            fi
+          # The scripts live on main; the branch is an older tree.
+          tools=$(mktemp -d)
+          cp Scripts/patch-apply.sh Scripts/lock-bumps.sh "$tools/"
+          if ! mode=$(sh "$tools/patch-apply.sh" "$SHA" "$START" "$BRANCH"); then
+            echo "PR #$NUMBER ($SHA) is not backported: it neither cherry-picks onto $BASE nor rebuilds its lock there. The log says why; run this again if it was the network." | tee -a "$GITHUB_STEP_SUMMARY" >&2
+            exit 1
           fi
           echo "go=true" >> "$GITHUB_OUTPUT"
           if [ "$EVENT_NAME" = workflow_dispatch ] && [ "$DRY_RUN" = true ]; then
@@ -206,7 +204,7 @@ jobs:
 
       - name: Mint the App token
         id: app-token
-        if: steps.apply.outputs.go == 'true' && !(github.event_name == 'workflow_dispatch' && inputs.dry_run)
+        if: (steps.apply.outputs.go == 'true' || steps.line.outputs.resume != '') && !(github.event_name == 'workflow_dispatch' && inputs.dry_run)
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           app-id: ${{ secrets.RELEASE_APP_ID }}
@@ -214,7 +212,7 @@ jobs:
 
       - name: Open the backport PR
         id: pr
-        if: steps.app-token.outcome == 'success'
+        if: steps.app-token.outcome == 'success' && steps.line.outputs.resume == ''
         env:
           APP_TOKEN: ${{ steps.app-token.outputs.token }}
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
@@ -238,12 +236,12 @@ jobs:
           echo "Backport PR: $url" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Set it to merge itself
-        if: steps.pr.outputs.url != ''
+        if: steps.app-token.outcome == 'success'
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           READ_TOKEN: ${{ github.token }}
           BASE: ${{ steps.line.outputs.base }}
-          URL: ${{ steps.pr.outputs.url }}
+          URL: ${{ steps.pr.outputs.url || steps.line.outputs.resume }}
         run: |
           # With no required check, `--auto` merges at once, so an unprotected
           # branch would ship untested. Fail closed: classic protection or a
@@ -254,7 +252,7 @@ jobs:
           rules=$(GH_TOKEN=$READ_TOKEN gh api "repos/$GITHUB_REPOSITORY/rules/branches/$name" \
             --jq '[.[] | select(.type == "required_status_checks")] | length')
           if [ "$((classic + rules))" -eq 0 ]; then
-            echo "Not set to merge: $BASE requires no status checks. Protect release/* (docs/releasing.md), then merge $URL once it is green." >> "$GITHUB_STEP_SUMMARY"
+            echo "Not set to merge: $BASE requires no status checks. Protect release/* (docs/releasing.md), then run this again." | tee -a "$GITHUB_STEP_SUMMARY" >&2
             exit 1
           fi
           gh pr merge --auto --merge "$URL"

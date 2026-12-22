@@ -23,14 +23,14 @@ The installer line is a contract in two places: `README.md` and the release-note
 
 `main` usually holds unreleased work, so an automatic patch never tags `main`'s head. Each minor release has a maintenance branch, `release/X.Y`, that starts at its tag and takes only Dependabot cargo updates, each backported from `main` by a PR. A patch is a tag on that branch.
 
-**Trigger.** [`dependabot-auto-merge.yml`](../.github/workflows/dependabot-auto-merge.yml) enables auto-merge (a merge commit) on a Dependabot PR to `main` when its update type is semver patch or minor, and the required checks decide whether it merges. Once the `CI` workflow ([`ci.yml`](../.github/workflows/ci.yml)) succeeds on a push to `main`, [`patch-backport.yml`](../.github/workflows/patch-backport.yml) looks up the pull request behind the commit, and goes on only when `dependabot[bot]` opened it from a `dependabot/cargo/` branch and every update Dependabot lists in its commit is semver patch or minor (`Scripts/patch-check.sh`). That holds whoever merged it: a major cargo PR that a person merges is not backported. Runs go one at a time and wait their turn (`queue: max`), so a later push to `main` does not replace a waiting one.
+**Trigger.** [`dependabot-auto-merge.yml`](../.github/workflows/dependabot-auto-merge.yml) enables auto-merge (a merge commit) on a Dependabot PR to `main` when its update type is semver patch or minor, and the required checks decide whether it merges. Once the `CI` workflow ([`ci.yml`](../.github/workflows/ci.yml)) succeeds on a push to `main`, [`patch-backport.yml`](../.github/workflows/patch-backport.yml) looks up the pull request behind the commit, and goes on only when `dependabot[bot]` opened it from a `dependabot/cargo/` branch every update Dependabot lists in its commit is semver patch or minor, and only `Cargo.toml` and `Cargo.lock` files changed (`Scripts/patch-check.sh`). That holds whoever merged it: a major cargo PR that a person merges is not backported. Runs go one at a time and wait their turn (`queue: max`), so a later push to `main` does not replace a waiting one.
 
 **What it does.**
 
 1. Takes the highest `vX.Y.Z` tag by semver order (`Scripts/next-patch.sh`) and uses its `release/X.Y` branch. The first backport after a minor release creates the branch from that tag, so cutting a release needs no extra step.
-2. Cherry-picks that PR's merge commit and nothing else onto `backport/X.Y/pr-N`, with `-x` so the release notes can name the source. When the cherry-pick does not apply, it applies the PR's `Cargo.toml` changes and regenerates `rust/Cargo.lock` for the bumped crates only.
+2. Cherry-picks that PR's merge commit and nothing else onto `backport/X.Y/pr-N`, with `-x` so the release notes can name the source. When the cherry-pick does not apply, or leaves a lock that does not fit the manifests, it applies the PR's `Cargo.toml` changes and updates `rust/Cargo.lock` for the bumped crates and what they need (`Scripts/patch-apply.sh`).
 3. Opens a PR into `release/X.Y` that merges itself once the required checks pass. The checks run the workflow files and scripts of the release branch, so a change to `main`'s CI cannot fail a patch.
-4. When the PR merges, [`patch-tag.yml`](../.github/workflows/patch-tag.yml) tags the merge with the next patch (`Scripts/patch-tag.sh`), and the Release workflow publishes it. [`patch-notes.yml`](../.github/workflows/patch-notes.yml) then rewrites that release's notes with `main`'s `Scripts/release-notes.sh`, because the Release run uses the release branch's older tree.
+4. [`patch-tag.yml`](../.github/workflows/patch-tag.yml) looks at the latest release line every hour and tags a merged backport with the next patch (`Scripts/patch-tag.sh`), and the Release workflow publishes it. To tag at once: `gh workflow run patch-tag.yml`. [`patch-notes.yml`](../.github/workflows/patch-notes.yml) then rewrites that release's notes with `main`'s `Scripts/release-notes.sh`, because the Release run uses the release branch's older tree.
 5. After the release is published, `pin-plugin.yml` opens a `pin-plugin/X.Y.Z` PR that runs `Scripts/pin-plugin.sh X.Y.Z` and merges itself. It does so after every published release, a manual one included, and never moves the pin to a lower version.
 
 Nothing merges back into `main`, which already holds the update. The next minor's notes leave out the PRs a patch already listed.
@@ -41,10 +41,18 @@ Nothing merges back into `main`, which already holds the update. The next minor'
 - A GitHub Actions update, or any merge that is not a Dependabot cargo PR, is not backported.
 - A red `ci.yml` run on `main` backports nothing.
 - A merge that is already in a tag or on the release branch is skipped, so running it again is safe.
-- A change that neither cherry-picks nor rebuilds its lock is skipped: no branch, no PR.
 - A backport that merges after a newer minor has shipped cuts no tag, because only the latest release gets patches.
 
-Each of these leaves a line in the run summary. A backport PR with red checks stays open and cuts nothing: push a fix to its branch, or close it to skip that patch. A run by hand takes the merge commit, and with `dry_run=true` (the default) it pushes nothing: `gh workflow run patch-backport.yml -f sha=<merge-sha> -f dry_run=true`.
+Each of these leaves a line in the run summary.
+
+**What needs a person.** These fail the run, or leave a PR open:
+
+- A backport PR with red checks stays open and cuts nothing: push a fix to its branch, or close it to skip that patch.
+- While one backport is open, the next is not opened, because the two together would be untested. Merge or close the first, then run the workflow by hand for the second.
+- A change that neither cherry-picks nor rebuilds its lock opens no PR.
+- A patch tagged by hand on `main` blocks the line until the next minor. Tag it on `release/X.Y` instead.
+
+After a failed run, running it again for the same merge picks up where it stopped. A run by hand takes the merge commit, and with `dry_run=true` (the default) it pushes nothing: `gh workflow run patch-backport.yml -f sha=<merge-sha> -f dry_run=true`.
 
 **What a person has to set up.**
 
@@ -57,7 +65,7 @@ The App does the pushes and merges because a push made with `GITHUB_TOKEN` start
 
 **How to stop it.**
 
-- Disable both workflows: `gh workflow disable dependabot-auto-merge.yml` and `gh workflow disable patch-backport.yml`. This cancels nothing already in flight: cancel a running run, and turn auto-merge off on an open Dependabot or backport PR with `gh pr merge --disable-auto <number>`.
+- Disable the workflows: `gh workflow disable dependabot-auto-merge.yml` and `gh workflow disable patch-backport.yml`. Disable `patch-tag.yml` too when a merged backport must not ship. This cancels nothing already in flight: cancel a running run, and turn auto-merge off on an open Dependabot or backport PR with `gh pr merge --disable-auto <number>`.
 - Or delete the Dependabot copy of the two App secrets, which stops Dependabot PRs from merging themselves. A patch or minor cargo PR that a person merges is still backported, because that run reads the Actions copy.
 - To withdraw the App's access altogether, revoke its private key or uninstall it.
 

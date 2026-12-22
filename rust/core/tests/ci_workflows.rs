@@ -907,8 +907,8 @@ fn the_patch_backport_opens_a_pr_into_the_release_line() {
             "a major merged by hand is not backported (TAN-988)",
         ),
         (
-            "cherry-pick -x -m 1",
-            "the merge is cherry-picked with its trailer",
+            "sh \"$tools/patch-apply.sh\" \"$SHA\" \"$START\" \"$BRANCH\"",
+            "the tested script applies the change, from outside the older tree",
         ),
         ("base=\"release/$line\"", "one branch per minor version"),
         (
@@ -921,6 +921,14 @@ fn the_patch_backport_opens_a_pr_into_the_release_line() {
         ),
         ("gh pr create --base \"$BASE\"", "the change lands by PR"),
         ("gh pr merge --auto --merge", "the PR merges itself"),
+        (
+            "is still open on $base",
+            "two open backports would merge into an untested tree",
+        ),
+        (
+            "[ \"$code\" -eq 0 ] || exit \"$code\"",
+            "a real failure is not reported as a skip",
+        ),
         (
             "if [ \"$((classic + rules))\" -eq 0 ]",
             "an unprotected branch never auto-merges untested",
@@ -966,45 +974,38 @@ fn the_patch_backport_opens_a_pr_into_the_release_line() {
     }
 }
 
-/// TAN-1001: `pull_request_target` holds the App secret, so the tag job acts
-/// only on a merged backport of this repo and never touches the PR's code.
+/// TAN-1001: the tag job runs from `main` on a schedule. A release branch's
+/// older tree may not hold the file, and GitHub blocks `pull_request_target`
+/// in public repositories by default.
 #[test]
-fn the_patch_tag_acts_on_merged_backports_and_never_checks_out_their_code() {
+fn the_patch_tag_runs_from_main_and_tags_only_merged_backports() {
     let text = std::fs::read_to_string(workflows().join("patch-tag.yml"))
         .expect("patch-tag.yml")
         .replace("\r\n", "\n");
     for (needle, why) in [
         (
-            "\n  pull_request_target:\n    types: [closed]\n    branches: [\"release/*\"]\n",
-            "only a closed PR into a release branch",
+            "\non:\n  schedule:\n    - cron: \"23 * * * *\"\n  workflow_dispatch:\n\npermissions:",
+            "only triggers that read the file from main",
         ),
+        (".merged_at != null", "only a merged PR"),
+        (".merge_commit_sha == $sha", "only that PR's own merge"),
+        (".head.repo.full_name == $repo", "never a fork's"),
+        ("startswith(\"backport/\")", "only a backport"),
         (
-            "github.event.pull_request.merged == true",
-            "only a merged PR",
-        ),
-        (
-            "github.event.pull_request.head.repo.full_name == github.repository",
-            "never a fork's",
-        ),
-        (
-            "startsWith(github.event.pull_request.head.ref, 'backport/')",
-            "only a backport",
-        ),
-        (
-            "sh Scripts/patch-tag.sh \"$SHA\" \"$BASE\" 2>\"$why\"",
+            "sh Scripts/patch-tag.sh \"$sha\" \"$base\" 2>\"$why\"",
             "counts the tag, with stderr kept out of its name",
         ),
         (
             "\"$SHA:refs/tags/$TAG\"",
-            "tags the merge the checks passed on",
+            "tags the commit that was checked",
         ),
         (
             "actions/create-github-app-token",
             "the tag push starts release.yml",
         ),
         (
-            "group: patch-tag\n  cancel-in-progress: false\n  queue: max",
-            "two merges cannot count the same tag",
+            "group: patch-tag\n  cancel-in-progress: false\n",
+            "two runs cannot push the same tag",
         ),
         (
             "\npermissions:\n  contents: read\n",
