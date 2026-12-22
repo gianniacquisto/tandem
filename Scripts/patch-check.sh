@@ -10,10 +10,17 @@
 # the single commit itself when the PR was squashed or rebased. Prints nothing
 # when every update is semver patch or minor, else one line saying why the
 # merge cuts no patch. It fails closed: an update with no type, an unknown
-# type, or no update listed at all is a reason too.
+# type, or no update listed at all is a reason too. So is a file other than a
+# Cargo.toml or Cargo.lock: a person can push to a Dependabot branch, and a
+# patch carries only dependency updates.
 set -eu
 
 sha=${1:?usage: patch-check.sh <merge-sha>}
+others=$(git diff --name-only "$sha^1" "$sha" | grep -vE '(^|/)Cargo\.(toml|lock)$' || true)
+if [ -n "$others" ]; then
+  echo "changes more than Cargo.toml and Cargo.lock: $(printf '%s' "$others" | tr '\n' ' ')"
+  exit 0
+fi
 messages=$(git log --author='dependabot\[bot\]' --format=%B "$sha^1..$sha")
 
 # One line per listed dependency: `<name> <update-type>`, `unknown` when the

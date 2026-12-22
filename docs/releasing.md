@@ -21,41 +21,53 @@ The installer line is a contract in two places: `README.md` and the release-note
 
 ## Automatic patch releases
 
-`main` usually holds unreleased work, so an automatic patch never tags `main`'s head. It is cut from the latest release tag and carries one Dependabot cargo update.
+`main` usually holds unreleased work, so an automatic patch never tags `main`'s head. Each minor release has a maintenance branch, `release/X.Y`, that starts at its tag and takes only Dependabot cargo updates, each backported from `main` by a PR. A patch is a tag on that branch.
 
-**Trigger.** [`dependabot-auto-merge.yml`](../.github/workflows/dependabot-auto-merge.yml) enables auto-merge (a merge commit) on a Dependabot PR to `main` when its update type is semver patch or minor, and the required checks decide whether it merges. Once the `CI` workflow ([`ci.yml`](../.github/workflows/ci.yml)) succeeds on a push to `main`, [`patch-release.yml`](../.github/workflows/patch-release.yml) looks up the pull request behind the commit, and goes on only when `dependabot[bot]` opened it from a `dependabot/cargo/` branch and every update Dependabot lists in its commit is semver patch or minor (`Scripts/patch-check.sh`). That holds whoever merged it: a major cargo PR that a person merges cuts nothing. Runs go one at a time and wait their turn (`queue: max`), so a later push to `main` does not replace a waiting one.
+**Trigger.** [`dependabot-auto-merge.yml`](../.github/workflows/dependabot-auto-merge.yml) enables auto-merge (a merge commit) on a Dependabot PR to `main` when its update type is semver patch or minor, and the required checks decide whether it merges. Once the `CI` workflow ([`ci.yml`](../.github/workflows/ci.yml)) succeeds on a push to `main`, [`patch-backport.yml`](../.github/workflows/patch-backport.yml) looks up the pull request behind the commit, and goes on only when `dependabot[bot]` opened it from a `dependabot/cargo/` branch, every update Dependabot lists in its commit is semver patch or minor, and only `Cargo.toml` and `Cargo.lock` files changed (`Scripts/patch-check.sh`). That holds whoever merged it: a major cargo PR that a person merges is not backported. Runs go one at a time and wait their turn (`queue: max`), so a later push to `main` does not replace a waiting one.
 
 **What it does.**
 
-1. Takes the highest `vX.Y.Z` tag by semver order (`Scripts/next-patch.sh`) and creates `release/vX.Y.Z-run<run id>.<attempt>`, named for the next patch and the run, from it.
-2. Cherry-picks that PR's merge commit and nothing else, with `-x` so the release notes can name the source. When the cherry-pick does not apply, it applies the PR's `Cargo.toml` changes and regenerates `rust/Cargo.lock` for the bumped crates only.
-3. Pushes that branch and runs the full `ci.yml` gates on it. The branch is pushed before the gates run, because they check it out from origin.
-4. After green gates, pushes the tag `vX.Y.Z` on the branch head, and the Release workflow publishes it. [`patch-notes.yml`](../.github/workflows/patch-notes.yml) then rewrites that release's notes with `main`'s `Scripts/release-notes.sh`, because the Release run uses the older tree the patch was cut from.
-5. Opens a `Merge vX.Y.Z back into main` PR from `merge-back/vX.Y.Z`, set to auto-merge. It is a `-s ours` merge with an empty diff, so `main`'s tree does not change and the tag becomes an ancestor of `main`.
-6. After the release is published, `pin-plugin.yml` opens a `release/pin-plugin-X.Y.Z` PR that runs `Scripts/pin-plugin.sh X.Y.Z` and merges itself. It does so after every published release, a manual one included, and never moves the pin to a lower version.
+1. Takes the highest `vX.Y.Z` tag by semver order (`Scripts/next-patch.sh`) and uses its `release/X.Y` branch. The first backport after a minor release creates the branch from that tag, so cutting a release needs no extra step.
+2. Cherry-picks that PR's merge commit and nothing else onto `backport/X.Y/pr-N`, with `-x` so the release notes can name the source. When the cherry-pick does not apply, or leaves a lock that does not fit the manifests, it applies the PR's `Cargo.toml` changes and updates `rust/Cargo.lock` for the bumped crates and what they need (`Scripts/patch-apply.sh`).
+3. Opens a PR into `release/X.Y` that merges itself once the required checks pass. The checks run the workflow files and scripts of the release branch, so a change to `main`'s CI cannot fail a patch.
+4. [`patch-tag.yml`](../.github/workflows/patch-tag.yml) looks at the latest release line every hour and tags a merged backport with the next patch (`Scripts/patch-tag.sh`), and the Release workflow publishes it. To tag at once: `gh workflow run patch-tag.yml`. [`patch-notes.yml`](../.github/workflows/patch-notes.yml) then rewrites that release's notes with `main`'s `Scripts/release-notes.sh`, because the Release run uses the release branch's older tree.
+5. After the release is published, `pin-plugin.yml` opens a `pin-plugin/X.Y.Z` PR that runs `Scripts/pin-plugin.sh X.Y.Z` and merges itself. It does so after every published release, a manual one included, and never moves the pin to a lower version.
+
+Nothing merges back into `main`, which already holds the update. The next minor's notes leave out the PRs a patch already listed.
 
 **What it does not do.**
 
 - A semver-major or unknown update type is not auto-merged, and the `dependabot-auto-merge` run summary says so. A person who merges it gets no patch either: it ships with the next minor or major release.
-- A GitHub Actions update, or any merge that is not a Dependabot cargo PR, cuts nothing.
-- A red `ci.yml` run on `main` cuts nothing.
-- A merge that is already in a tag cuts nothing, so running it again is safe after a release.
-- A change that neither cherry-picks nor rebuilds its lock is skipped: no branch, no tag.
+- A GitHub Actions update, or any merge that is not a Dependabot cargo PR, is not backported.
+- A red `ci.yml` run on `main` backports nothing.
+- A merge that is already in a tag or on the release branch is skipped, so running it again is safe.
+- A backport that merges after a newer minor has shipped cuts no tag, because only the latest release gets patches.
 
-Each of these leaves a line in the run summary of `patch-release.yml`. Red gates on the release branch fail the run and leave a line too: nothing is tagged, and the branch stays on origin. It blocks no later patch, because every run names its own branch, so delete it once you have read the failure. A run by hand takes the merge commit, and with `dry_run=true` (the default) it pushes nothing: `gh workflow run patch-release.yml -f sha=<merge-sha> -f dry_run=true`.
+Each of these leaves a line in the run summary.
+
+**What needs a person.** These fail the run, or leave a PR open:
+
+- A backport PR with red checks stays open and cuts nothing: push a fix to its branch, or close it to skip that patch.
+- While one backport is open, the next is not opened, because the two together would be untested. Merge or close the first, then run the workflow by hand for the second.
+- A change that neither cherry-picks nor rebuilds its lock opens no PR. Neither does one whose rebuilt lock lacks a version the update brought.
+- Only a backport's merge is tagged. Another commit merged on top of an untagged backport holds the patch until the next backport, whose tag then ships both.
+- A patch tagged by hand on `main` blocks the line until the next minor. Tag it on `release/X.Y` instead.
+
+After a failed run, running it again for the same merge picks up where it stopped. When its push is refused, the line moved in the meantime: delete the `backport/X.Y/pr-N` branch first. A run by hand takes the merge commit, and with `dry_run=true` (the default) it pushes nothing: `gh workflow run patch-backport.yml -f sha=<merge-sha> -f dry_run=true`.
 
 **What a person has to set up.**
 
-- A GitHub App installed on this repository only, with repository permissions Contents: write and Pull requests: write.
+- A GitHub App installed on this repository only, with repository permissions Contents: write, Pull requests: write and Workflows: write. A release branch's workflow files differ from `main`'s, and GitHub refuses such a push without the last one. A permission added later takes effect only once the installation accepts it.
 - Its two secrets, `RELEASE_APP_ID` and `RELEASE_APP_PRIVATE_KEY`, in both the Actions secrets and the Dependabot secrets. A run that Dependabot triggers reads only the Dependabot store.
 - The repository setting "Allow auto-merge".
+- A branch protection rule for `release/*` that requires the same status checks as `main`. Without it a backport PR would merge untested, so `patch-backport.yml` leaves the PR open and fails its run. When a job is added or renamed on `main`, change this rule only after the next minor release: the current release branch still reports the old names.
 
 The App does the pushes and merges because a push made with `GITHUB_TOKEN` starts no workflow.
 
 **How to stop it.**
 
-- Disable both workflows: `gh workflow disable dependabot-auto-merge.yml` and `gh workflow disable patch-release.yml`. This cancels nothing already in flight: cancel a running run, and turn auto-merge off on an open Dependabot PR with `gh pr merge --disable-auto <number>`.
-- Or delete the Dependabot copy of the two App secrets, which stops Dependabot PRs from merging themselves. A patch or minor cargo PR that a person merges still cuts a patch, because that run reads the Actions copy.
+- Disable the workflows: `gh workflow disable dependabot-auto-merge.yml` and `gh workflow disable patch-backport.yml`. Disable `patch-tag.yml` too when a merged backport must not ship. This cancels nothing already in flight: cancel a running run, and turn auto-merge off on an open Dependabot PR with `gh pr merge --disable-auto <number>`. Close an open backport PR, because a later run would set it to merge again.
+- Or delete the Dependabot copy of the two App secrets, which stops Dependabot PRs from merging themselves. A patch or minor cargo PR that a person merges is still backported, because that run reads the Actions copy.
 - To withdraw the App's access altogether, revoke its private key or uninstall it.
 
 ## Supply chain

@@ -1,0 +1,258 @@
+name: patch-backport
+
+# Backport a green cargo Dependabot merge to the latest release line (TAN-1001).
+#
+# `main` almost always holds unreleased work (ADR 0019), so tagging its head
+# would ship that work as a patch. Each minor release has a maintenance branch
+# instead, `release/X.Y`, created here from the release tag the first time it
+# is needed. The merge is cherry-picked onto a `backport/X.Y/pr-N` branch and
+# opened as a PR into it. The PR's checks run that branch's own ci.yml and
+# scripts, never main's, and it merges itself once they pass. patch-tag.yml
+# then tags the merge within the hour. The tag is the version authority; rust/Cargo.toml is not
+# read.
+#
+# The writes use a GitHub App token, not GITHUB_TOKEN: a PR opened with
+# GITHUB_TOKEN gets no required checks. The App needs Workflows: write, because
+# a release line's workflow files differ from main's. The workflow checks out
+# main and release branches only, never PR code.
+#
+# A run that opens no PR leaves one line in its step summary saying why.
+# patch-notes.yml writes the published notes (TAN-988).
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: A merge commit on main to backport
+        required: true
+        type: string
+      dry_run:
+        description: "Plan only, push no branch and open no PR"
+        required: true
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+# One at a time, so a backport starts from the line the previous one left.
+# `queue: max` keeps every waiting run (up to 100): by default only one waits,
+# and a later push to main would replace a cargo merge's run with no line
+# anywhere (TAN-988).
+concurrency:
+  group: patch-backport
+  cancel-in-progress: false
+  queue: max
+
+jobs:
+  backport:
+    name: backport
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      pull-requests: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      EVENT_NAME: ${{ github.event_name }}
+      RUN_CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+      RUN_EVENT: ${{ github.event.workflow_run.event }}
+      RUN_SHA: ${{ github.event.workflow_run.head_sha }}
+      INPUT_SHA: ${{ inputs.sha }}
+      DRY_RUN: ${{ inputs.dry_run }}
+    steps:
+      - name: Check out main, the release branches and every tag
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Gate on a green cargo Dependabot merge
+        id: gate
+        run: |
+          set -o pipefail
+          skip() { echo "No backport: $1" >> "$GITHUB_STEP_SUMMARY"; echo "go=false" >> "$GITHUB_OUTPUT"; exit 0; }
+          if [ "$EVENT_NAME" = workflow_dispatch ]; then
+            sha=$INPUT_SHA
+          else
+            [ "$RUN_CONCLUSION" = success ] || skip "the ci.yml run on main ended '$RUN_CONCLUSION', not success."
+            [ "$RUN_EVENT" = push ] || skip "the ci.yml run was a '$RUN_EVENT' run, not a push to main."
+            sha=$RUN_SHA
+          fi
+          sha=$(git rev-parse --verify "$sha^{commit}") || skip "$sha is not a commit."
+          git merge-base --is-ancestor "$sha" origin/main || skip "$sha is not on main."
+          pr=$(gh api "repos/$GITHUB_REPOSITORY/commits/$sha/pulls" \
+            --jq '[.[] | select(.merged_at != null and .base.ref == "main")] | first // empty | [.number, .user.login, .head.ref] | @tsv')
+          [ -n "$pr" ] || skip "$sha is not the merge of a pull request."
+          number=$(printf '%s' "$pr" | cut -f1)
+          author=$(printf '%s' "$pr" | cut -f2)
+          head=$(printf '%s' "$pr" | cut -f3)
+          [ "$author" = 'dependabot[bot]' ] || skip "PR #$number is by '$author', not dependabot[bot]."
+          case "$head" in
+            dependabot/cargo/*) ;;
+            *) skip "PR #$number is not a cargo update (branch '$head'): an actions or other merge is not backported." ;;
+          esac
+          # A person can merge a major by hand; it is still not backported.
+          reason=$(sh Scripts/patch-check.sh "$sha")
+          [ -z "$reason" ] || skip "PR #$number $reason"
+          echo "go=true" >> "$GITHUB_OUTPUT"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "number=$number" >> "$GITHUB_OUTPUT"
+
+      - name: Find the release line
+        id: line
+        if: steps.gate.outputs.go == 'true'
+        env:
+          SHA: ${{ steps.gate.outputs.sha }}
+          NUMBER: ${{ steps.gate.outputs.number }}
+        run: |
+          set -o pipefail
+          skip() { echo "No backport: $1" >> "$GITHUB_STEP_SUMMARY"; echo "go=false" >> "$GITHUB_OUTPUT"; exit 0; }
+          # A tag pushed since the checkout counts.
+          git fetch -q origin 'refs/tags/*:refs/tags/*'
+          # Only 3 means there is nothing to do; anything else fails the run.
+          code=0
+          why=$(mktemp)
+          out=$(sh Scripts/next-patch.sh "$SHA" 2>"$why") || code=$?
+          cat "$why" >&2
+          [ "$code" -ne 3 ] || skip "PR #$NUMBER ($SHA): $(cat "$why")"
+          [ "$code" -eq 0 ] || exit "$code"
+          prev=${out% *}
+          line=${prev#v}
+          line=${line%.*}
+          base="release/$line"
+          branch="backport/$line/pr-$NUMBER"
+          # No maintenance branch yet: it starts at the latest release tag.
+          start="refs/tags/$prev"
+          exists=false
+          if git rev-parse -q --verify "refs/remotes/origin/$base" >/dev/null; then
+            start="refs/remotes/origin/$base"
+            exists=true
+          fi
+          if [ -n "$(git log "$start" --fixed-strings --grep="(cherry picked from commit $SHA)" -n 1 --format=%H)" ]; then
+            skip "PR #$NUMBER ($SHA) is already on $base."
+          fi
+          # A patch tagged off the line would make every later tag on it fail.
+          if ! git merge-base --is-ancestor "refs/tags/$prev" "$start"; then
+            echo "$prev is not on $base: a patch cut by hand is tagged on $base, not on main." | tee -a "$GITHUB_STEP_SUMMARY" >&2
+            exit 1
+          fi
+          # A backport a person closed stays closed. An open one with no
+          # auto-merge is what a failed run left: set it to merge below.
+          pr=$(gh pr list --head "$branch" --base "$base" --state all --json url,state,autoMergeRequest \
+            --jq '.[0] // empty | [.url, .state, (.autoMergeRequest != null)] | @tsv')
+          url=$(printf '%s' "$pr" | cut -f1)
+          case "$(printf '%s' "$pr" | cut -f2,3)" in
+            "") ;;
+            "OPEN	false") echo "resume=$url" >> "$GITHUB_OUTPUT" ;;
+            *) skip "PR #$NUMBER already has a backport PR: $url" ;;
+          esac
+          # Checks run against the line as it is now, so two open backports
+          # could merge into a tree nothing tested.
+          other=$(gh pr list --base "$base" --state open --json url,headRefName \
+            | jq -r --arg branch "$branch" '[.[] | select((.headRefName | startswith("backport/")) and .headRefName != $branch)] | first // empty | .url')
+          if [ -n "$other" ]; then
+            echo "PR #$NUMBER is not backported yet: $other is still open on $base. Merge or close it, then run this by hand for $SHA with dry_run off." | tee -a "$GITHUB_STEP_SUMMARY" >&2
+            exit 1
+          fi
+          {
+            echo "go=true"
+            echo "prev=$prev"
+            echo "base=$base"
+            echo "branch=$branch"
+            echo "start=$start"
+            echo "exists=$exists"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Set up the Rust toolchain
+        if: steps.line.outputs.go == 'true' && steps.line.outputs.resume == ''
+        uses: ./.github/actions/rust-setup
+        with:
+          cache: "false"
+          key: patch-backport
+
+      - name: Apply the merge to the release line
+        id: apply
+        if: steps.line.outputs.go == 'true' && steps.line.outputs.resume == ''
+        env:
+          SHA: ${{ steps.gate.outputs.sha }}
+          NUMBER: ${{ steps.gate.outputs.number }}
+          BASE: ${{ steps.line.outputs.base }}
+          BRANCH: ${{ steps.line.outputs.branch }}
+          START: ${{ steps.line.outputs.start }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          # The scripts live on main; the branch is an older tree.
+          tools=$(mktemp -d)
+          cp Scripts/patch-apply.sh Scripts/lock-bumps.sh "$tools/"
+          if ! mode=$(sh "$tools/patch-apply.sh" "$SHA" "$START" "$BRANCH"); then
+            echo "PR #$NUMBER ($SHA) is not backported: it neither cherry-picks onto $BASE nor rebuilds its lock there. The log says why; run this again if it was the network." | tee -a "$GITHUB_STEP_SUMMARY" >&2
+            exit 1
+          fi
+          echo "go=true" >> "$GITHUB_OUTPUT"
+          if [ "$EVENT_NAME" = workflow_dispatch ] && [ "$DRY_RUN" = true ]; then
+            echo "Dry run: would backport PR #$NUMBER ($SHA) to $BASE: $mode. Nothing pushed." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Backporting PR #$NUMBER ($SHA) to $BASE: $mode." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Mint the App token
+        id: app-token
+        if: (steps.apply.outputs.go == 'true' || steps.line.outputs.resume != '') && !(github.event_name == 'workflow_dispatch' && inputs.dry_run)
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ secrets.RELEASE_APP_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+
+      - name: Open the backport PR
+        id: pr
+        if: steps.app-token.outcome == 'success' && steps.line.outputs.resume == ''
+        env:
+          APP_TOKEN: ${{ steps.app-token.outputs.token }}
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          SHA: ${{ steps.gate.outputs.sha }}
+          NUMBER: ${{ steps.gate.outputs.number }}
+          PREV: ${{ steps.line.outputs.prev }}
+          BASE: ${{ steps.line.outputs.base }}
+          BRANCH: ${{ steps.line.outputs.branch }}
+          EXISTS: ${{ steps.line.outputs.exists }}
+        run: |
+          remote="https://x-access-token:${APP_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          if [ "$EXISTS" = false ]; then
+            git push "$remote" "refs/tags/$PREV^{commit}:refs/heads/$BASE"
+            echo "Created $BASE from $PREV." >> "$GITHUB_STEP_SUMMARY"
+          fi
+          git push "$remote" "HEAD:refs/heads/$BRANCH"
+          url=$(gh pr create --base "$BASE" --head "$BRANCH" \
+            --title "Backport #$NUMBER to $BASE" \
+            --body "Cherry-picks $SHA, the merge of #$NUMBER on main, onto $BASE. Merging this tags the next patch release (docs/releasing.md).")
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+          echo "Backport PR: $url" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Set it to merge itself
+        if: steps.app-token.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          READ_TOKEN: ${{ github.token }}
+          BASE: ${{ steps.line.outputs.base }}
+          URL: ${{ steps.pr.outputs.url || steps.line.outputs.resume }}
+        run: |
+          # With no required check, `--auto` merges at once, so an unprotected
+          # branch would ship untested. Fail closed: classic protection or a
+          # ruleset must name at least one.
+          name=$(printf '%s' "$BASE" | sed 's,/,%2F,g')
+          classic=$(GH_TOKEN=$READ_TOKEN gh api "repos/$GITHUB_REPOSITORY/branches/$name" \
+            --jq '.protection.required_status_checks.contexts // [] | length')
+          rules=$(GH_TOKEN=$READ_TOKEN gh api "repos/$GITHUB_REPOSITORY/rules/branches/$name" \
+            --jq '[.[] | select(.type == "required_status_checks")] | length')
+          if [ "$((classic + rules))" -eq 0 ]; then
+            echo "Not set to merge: $BASE requires no status checks. Protect release/* (docs/releasing.md), then run this again." | tee -a "$GITHUB_STEP_SUMMARY" >&2
+            exit 1
+          fi
+          gh pr merge --auto --merge "$URL"

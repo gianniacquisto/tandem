@@ -161,12 +161,7 @@ fn the_macos_and_windows_legs_skip_on_docs_and_ubuntu_never_does() {
     );
     let changes = ci_job("changes");
     assert!(changes.contains("platform=$(bash Scripts/changed-paths.sh"));
-    assert!(
-        changes.contains(
-            "platform: ${{ inputs.ref != '' && 'true' || steps.filter.outputs.platform }}"
-        ),
-        "a call forces `platform` true"
-    );
+    assert!(changes.contains("platform: ${{ steps.filter.outputs.platform }}"));
 }
 
 /// CUT-16 removed the renderer tree and the Node toolchain from `release.yml`.
@@ -886,13 +881,12 @@ fn every_workflow_file_is_valid_yaml() {
     );
 }
 
-/// TAN-982: the patch release cuts only from a green cargo Dependabot merge,
-/// from the latest tag rather than main's head, runs the full gates, pushes
-/// with the App token and merges the tag back with an empty-diff PR.
+/// TAN-1001: only a green cargo Dependabot merge on `main` is backported, by a
+/// PR into the latest `release/X.Y`, so the checks are that branch's own.
 #[test]
-fn the_patch_release_gates_on_green_cargo_dependabot_merges() {
-    let text = std::fs::read_to_string(workflows().join("patch-release.yml"))
-        .expect("patch-release.yml")
+fn the_patch_backport_opens_a_pr_into_the_release_line() {
+    let text = std::fs::read_to_string(workflows().join("patch-backport.yml"))
+        .expect("patch-backport.yml")
         .replace("\r\n", "\n");
     for (needle, why) in [
         (
@@ -909,71 +903,132 @@ fn the_patch_release_gates_on_green_cargo_dependabot_merges() {
         ("dependabot/cargo/*", "only cargo updates"),
         ("'dependabot[bot]'", "only Dependabot's own PR"),
         (
-            "cherry-pick -x -m 1",
-            "the merge is cherry-picked with its trailer",
+            "sh Scripts/patch-check.sh \"$sha\"",
+            "a major merged by hand is not backported (TAN-988)",
         ),
-        ("refs/tags/$PREV", "the branch is cut from the latest tag"),
         (
-            "uses: ./.github/workflows/ci.yml",
-            "the full gates run before the tag",
+            "sh \"$tools/patch-apply.sh\" \"$SHA\" \"$START\" \"$BRANCH\"",
+            "the tested script applies the change, from outside the older tree",
         ),
-        ("needs: [plan, gates]", "the tag waits for the gates"),
+        ("base=\"release/$line\"", "one branch per minor version"),
+        (
+            "\"refs/tags/$PREV^{commit}:refs/heads/$BASE\"",
+            "a new line starts at the release tag, not main's head",
+        ),
         (
             "actions/create-github-app-token",
             "pushes use the App token",
         ),
+        ("gh pr create --base \"$BASE\"", "the change lands by PR"),
+        ("gh pr merge --auto --merge", "the PR merges itself"),
         (
-            "merge -s ours --no-edit",
-            "the merge-back keeps main's tree",
+            "is still open on $base",
+            "two open backports would merge into an untested tree",
         ),
         (
-            "gh pr merge --auto --merge",
-            "the merge-back PR merges itself",
+            "[ \"$code\" -eq 0 ] || exit \"$code\"",
+            "a real failure is not reported as a skip",
+        ),
+        (
+            "if [ \"$((classic + rules))\" -eq 0 ]",
+            "an unprotected branch never auto-merges untested",
         ),
         (
             "\npermissions:\n  contents: read\n",
             "top-level permissions are read-only",
         ),
         (
-            "group: patch-release\n  cancel-in-progress: false\n  queue: max",
-            "two merges cannot count the same tag, and a waiting run is not replaced (TAN-988)",
-        ),
-        (
-            "branch=\"release/$NEXT-run$GITHUB_RUN_ID.$GITHUB_RUN_ATTEMPT\"",
-            "a branch left by red gates does not block the next patch (TAN-988)",
-        ),
-        (
-            "sh Scripts/patch-check.sh \"$sha\"",
-            "a major merged by hand cuts no patch (TAN-988)",
-        ),
-        (
-            "needs.gates.result == 'failure'",
-            "red gates leave a summary line (TAN-988)",
+            "group: patch-backport\n  cancel-in-progress: false\n  queue: max",
+            "a waiting run is not replaced (TAN-988)",
         ),
         ("workflow_dispatch:", "a manual dry run exists"),
         ("dry_run", "the dry run pushes nothing"),
     ] {
         assert!(
             text.contains(needle),
-            "patch-release.yml: {why} (missing {needle:?})"
+            "patch-backport.yml: {why} (missing {needle:?})"
         );
     }
     assert!(!text.contains("--force"), "no force push");
     assert!(
-        !text.contains("pull_request"),
+        !text.contains("\n  pull_request"),
         "the workflow never runs on a pull request, so it never meets PR code"
     );
-    let rust = std::fs::read_to_string(workflows().join("ci.yml"))
-        .expect("ci.yml")
+    assert!(
+        !text.contains("uses: ./.github/workflows/"),
+        "main's gates never run on a release branch's tree (TAN-1001)"
+    );
+    // The PR's checks come from triggers that name no base branch.
+    for name in ["ci.yml", "release.yml"] {
+        let gates = std::fs::read_to_string(workflows().join(name))
+            .expect("the workflow reads")
+            .replace("\r\n", "\n");
+        let after = gates
+            .split("\n  pull_request:\n")
+            .nth(1)
+            .unwrap_or_else(|| panic!("{name} runs on pull requests"));
+        assert!(
+            !after.starts_with("    "),
+            "{name} runs on a PR into any branch"
+        );
+    }
+}
+
+/// TAN-1001: the tag job runs from `main` on a schedule. A release branch's
+/// older tree may not hold the file, and GitHub blocks `pull_request_target`
+/// in public repositories by default.
+#[test]
+fn the_patch_tag_runs_from_main_and_tags_only_merged_backports() {
+    let text = std::fs::read_to_string(workflows().join("patch-tag.yml"))
+        .expect("patch-tag.yml")
         .replace("\r\n", "\n");
-    assert!(
-        rust.contains("  workflow_call:\n    inputs:\n      ref:"),
-        "ci.yml can be called on a ref"
-    );
-    assert!(
-        rust.contains("inputs.ref != '' && 'true'"),
-        "a call forces every gate, so the changes filter cannot skip one"
-    );
+    for (needle, why) in [
+        (
+            "\non:\n  schedule:\n    - cron: \"23 * * * *\"\n  workflow_dispatch:\n\npermissions:",
+            "only triggers that read the file from main",
+        ),
+        (".merged_at != null", "only a merged PR"),
+        (".merge_commit_sha == $sha", "only that PR's own merge"),
+        (".head.repo.full_name == $repo", "never a fork's"),
+        ("startswith(\"backport/\")", "only a backport"),
+        (
+            "sh Scripts/patch-tag.sh \"$sha\" \"$base\" 2>\"$why\"",
+            "counts the tag, with stderr kept out of its name",
+        ),
+        (
+            "\"$SHA:refs/tags/$TAG\"",
+            "tags the commit that was checked",
+        ),
+        (
+            "actions/create-github-app-token",
+            "the tag push starts release.yml",
+        ),
+        (
+            "group: patch-tag\n  cancel-in-progress: false\n",
+            "two runs cannot push the same tag",
+        ),
+        (
+            "\npermissions:\n  contents: read\n",
+            "top-level permissions are read-only",
+        ),
+    ] {
+        assert!(
+            text.contains(needle),
+            "patch-tag.yml: {why} (missing {needle:?})"
+        );
+    }
+    assert_eq!(text.matches("actions/checkout@").count(), 1);
+    assert_eq!(text.matches("\n          ref: main\n").count(), 1);
+    assert!(text.contains("persist-credentials: false"));
+    for unsafe_use in [
+        "git checkout",
+        "git switch",
+        "cargo ",
+        "--force",
+        "uses: ./",
+    ] {
+        assert!(!text.contains(unsafe_use), "patch-tag.yml: `{unsafe_use}`");
+    }
 }
 
 /// TAN-988: a patch tag sits on an older tree, so the Release run there writes
@@ -1060,7 +1115,10 @@ fn the_pin_plugin_runs_after_a_successful_tag_release_with_the_app_token() {
             "Scripts/pin-plugin.sh \"$VERSION\"",
             "the one writer of the ref",
         ),
-        ("release/pin-plugin-", "the branch name the repo uses"),
+        (
+            "branch=\"pin-plugin/$version\"",
+            "outside the protected release/* lines",
+        ),
         (
             "\n    concurrency:\n      group: pin-plugin\n",
             "only the pin job queues, so a skipped run cancels no tag run",

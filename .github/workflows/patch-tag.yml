@@ -1,0 +1,94 @@
+name: patch-tag
+
+# Tag a merged backport as the next patch release (TAN-1001).
+#
+# `patch-backport.yml` opens a PR into `release/X.Y`. This looks at the latest
+# release line every hour and, when a backport has merged since its last tag,
+# tags the branch head, which starts release.yml.
+#
+# A schedule, because it runs main's copy of this file. A push or pull_request
+# trigger reads the file from the release branch, whose older tree may not hold
+# it, and GitHub blocks pull_request_target in public repositories by default.
+# It checks out main alone and never runs a release branch's code. A missed or
+# failed run is made up by the next one. To tag at once, run it by hand.
+#
+# A run that tags nothing leaves one line in its step summary saying why.
+
+on:
+  schedule:
+    - cron: "23 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Two runs must not push the same tag.
+concurrency:
+  group: patch-tag
+  cancel-in-progress: false
+
+jobs:
+  tag:
+    name: tag
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - name: Check out main, the release branches and every tag
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Is there a merged backport to tag?
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -o pipefail
+          skip() { echo "No patch release: $1" >> "$GITHUB_STEP_SUMMARY"; exit 0; }
+          latest=$(sh Scripts/next-patch.sh)
+          line=${latest%% *}
+          line=${line#v}
+          base="release/${line%.*}"
+          sha=$(git rev-parse -q --verify "refs/remotes/origin/$base") || skip "there is no $base branch yet."
+          code=0
+          # stderr stays apart, so a git warning never lands in the tag's name.
+          why=$(mktemp)
+          tag=$(sh Scripts/patch-tag.sh "$sha" "$base" 2>"$why") || code=$?
+          cat "$why" >&2
+          [ "$code" -ne 3 ] || skip "$(cat "$why")"
+          [ "$code" -eq 0 ] || exit "$code"
+          # The branch takes only backports; anything else at its head waits.
+          number=$(gh api "repos/$GITHUB_REPOSITORY/commits/$sha/pulls" | jq -r \
+            --arg base "$base" --arg repo "$GITHUB_REPOSITORY" --arg sha "$sha" \
+            '[.[] | select(.merged_at != null and .merge_commit_sha == $sha and .base.ref == $base and .head.repo.full_name == $repo and (.head.ref | startswith("backport/")))] | first // empty | .number')
+          [ -n "$number" ] || skip "the head of $base ($sha) is not the merge of a backport PR."
+          {
+            echo "tag=$tag"
+            echo "sha=$sha"
+            echo "number=$number"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Mint the App token
+        id: app-token
+        if: steps.version.outputs.tag != ''
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ secrets.RELEASE_APP_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+
+      - name: Push the tag
+        if: steps.version.outputs.tag != ''
+        env:
+          APP_TOKEN: ${{ steps.app-token.outputs.token }}
+          TAG: ${{ steps.version.outputs.tag }}
+          SHA: ${{ steps.version.outputs.sha }}
+          NUMBER: ${{ steps.version.outputs.number }}
+        run: |
+          # The App token, because a GITHUB_TOKEN push starts no release.yml.
+          git push "https://x-access-token:${APP_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "$SHA:refs/tags/$TAG"
+          echo "Tagged $TAG at $SHA (backport PR #$NUMBER); release.yml publishes it." >> "$GITHUB_STEP_SUMMARY"

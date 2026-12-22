@@ -51,3 +51,5 @@ The retirement of `dev` follows once a tag has shipped from `main`, with its dat
 Retired 2026-10-29, the day v0.33.0 shipped from `main`'s head (`b203ccb`): its protection rule was deleted and the branch with it, and the tags cut before the flip sit on it as history, so `Scripts/release-notes.sh` still reads them there.
 
 Amended 2026-12-14: the trunk model stands, with one exception: an automatic patch tag sits off the trunk, on a branch cut from the previous tag, and becomes an ancestor of `main` through a merge-back PR ([releasing](../releasing.md#automatic-patch-releases)).
+
+Amended 2026-12-22: the merge-back is dropped before it ever ran. Each minor release has a maintenance branch, `release/X.Y`, created from its tag; a Dependabot update reaches it by a backport PR, and a patch tag is that PR's merge. `main` stays the trunk and takes nothing back, because it already holds the update. The first design ran `main`'s CI against the older tree, and failed as soon as `main`'s CI named a script the tag lacked ([releasing](../releasing.md#automatic-patch-releases)).
