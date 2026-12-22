@@ -542,6 +542,25 @@ fn patch_apply_fails_and_leaves_the_line_as_it_was() {
     );
 }
 
+/// `lock-bumps.sh` leaves out a crate with several versions, so the rebuild can
+/// miss one. The notes would list the PR as shipped, so it must fail instead.
+#[test]
+fn patch_apply_refuses_a_rebuild_that_drops_a_version_the_merge_brought() {
+    let dir = repo("apply-drop");
+    write_crate(&dir, "0.1.0", "0.1.0");
+    git(&dir, &["tag", "v1.0.0"]);
+    let second = "0.2.0\"\n\n[[package]]\nname = \"a\"\nversion = \"0.9.0";
+    write_crate(&dir, "0.2.0", second);
+    let tip = git(&dir, &["rev-parse", "HEAD"]);
+    git(&dir, &["reset", "-q", "--hard", "HEAD^"]);
+    git(&dir, &["merge", "-q", "--no-ff", "-m", "Merge #2", &tip]);
+    let sha = git(&dir, &["rev-parse", "HEAD"]);
+
+    let run = apply(&dir, &sha, "one");
+    assert_eq!(run.code, 1, "{}", run.stdout);
+    assert!(run.stderr.contains("lacks a 0.9.0"), "{}", run.stderr);
+}
+
 /// A patch tagged on `main` by hand is not on the line.
 #[test]
 fn patch_tag_refuses_a_line_that_lacks_the_latest_tag() {

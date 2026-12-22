@@ -23,7 +23,7 @@ The installer line is a contract in two places: `README.md` and the release-note
 
 `main` usually holds unreleased work, so an automatic patch never tags `main`'s head. Each minor release has a maintenance branch, `release/X.Y`, that starts at its tag and takes only Dependabot cargo updates, each backported from `main` by a PR. A patch is a tag on that branch.
 
-**Trigger.** [`dependabot-auto-merge.yml`](../.github/workflows/dependabot-auto-merge.yml) enables auto-merge (a merge commit) on a Dependabot PR to `main` when its update type is semver patch or minor, and the required checks decide whether it merges. Once the `CI` workflow ([`ci.yml`](../.github/workflows/ci.yml)) succeeds on a push to `main`, [`patch-backport.yml`](../.github/workflows/patch-backport.yml) looks up the pull request behind the commit, and goes on only when `dependabot[bot]` opened it from a `dependabot/cargo/` branch every update Dependabot lists in its commit is semver patch or minor, and only `Cargo.toml` and `Cargo.lock` files changed (`Scripts/patch-check.sh`). That holds whoever merged it: a major cargo PR that a person merges is not backported. Runs go one at a time and wait their turn (`queue: max`), so a later push to `main` does not replace a waiting one.
+**Trigger.** [`dependabot-auto-merge.yml`](../.github/workflows/dependabot-auto-merge.yml) enables auto-merge (a merge commit) on a Dependabot PR to `main` when its update type is semver patch or minor, and the required checks decide whether it merges. Once the `CI` workflow ([`ci.yml`](../.github/workflows/ci.yml)) succeeds on a push to `main`, [`patch-backport.yml`](../.github/workflows/patch-backport.yml) looks up the pull request behind the commit, and goes on only when `dependabot[bot]` opened it from a `dependabot/cargo/` branch, every update Dependabot lists in its commit is semver patch or minor, and only `Cargo.toml` and `Cargo.lock` files changed (`Scripts/patch-check.sh`). That holds whoever merged it: a major cargo PR that a person merges is not backported. Runs go one at a time and wait their turn (`queue: max`), so a later push to `main` does not replace a waiting one.
 
 **What it does.**
 
@@ -49,10 +49,11 @@ Each of these leaves a line in the run summary.
 
 - A backport PR with red checks stays open and cuts nothing: push a fix to its branch, or close it to skip that patch.
 - While one backport is open, the next is not opened, because the two together would be untested. Merge or close the first, then run the workflow by hand for the second.
-- A change that neither cherry-picks nor rebuilds its lock opens no PR.
+- A change that neither cherry-picks nor rebuilds its lock opens no PR. Neither does one whose rebuilt lock lacks a version the update brought.
+- Only a backport's merge is tagged. Another commit merged on top of an untagged backport holds the patch until the next backport, whose tag then ships both.
 - A patch tagged by hand on `main` blocks the line until the next minor. Tag it on `release/X.Y` instead.
 
-After a failed run, running it again for the same merge picks up where it stopped. A run by hand takes the merge commit, and with `dry_run=true` (the default) it pushes nothing: `gh workflow run patch-backport.yml -f sha=<merge-sha> -f dry_run=true`.
+After a failed run, running it again for the same merge picks up where it stopped. When its push is refused, the line moved in the meantime: delete the `backport/X.Y/pr-N` branch first. A run by hand takes the merge commit, and with `dry_run=true` (the default) it pushes nothing: `gh workflow run patch-backport.yml -f sha=<merge-sha> -f dry_run=true`.
 
 **What a person has to set up.**
 
@@ -65,7 +66,7 @@ The App does the pushes and merges because a push made with `GITHUB_TOKEN` start
 
 **How to stop it.**
 
-- Disable the workflows: `gh workflow disable dependabot-auto-merge.yml` and `gh workflow disable patch-backport.yml`. Disable `patch-tag.yml` too when a merged backport must not ship. This cancels nothing already in flight: cancel a running run, and turn auto-merge off on an open Dependabot or backport PR with `gh pr merge --disable-auto <number>`.
+- Disable the workflows: `gh workflow disable dependabot-auto-merge.yml` and `gh workflow disable patch-backport.yml`. Disable `patch-tag.yml` too when a merged backport must not ship. This cancels nothing already in flight: cancel a running run, and turn auto-merge off on an open Dependabot PR with `gh pr merge --disable-auto <number>`. Close an open backport PR, because a later run would set it to merge again.
 - Or delete the Dependabot copy of the two App secrets, which stops Dependabot PRs from merging themselves. A patch or minor cargo PR that a person merges is still backported, because that run reads the Actions copy.
 - To withdraw the App's access altogether, revoke its private key or uninstall it.
 
