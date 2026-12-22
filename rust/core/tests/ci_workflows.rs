@@ -991,8 +991,8 @@ fn the_patch_tag_acts_on_merged_backports_and_never_checks_out_their_code() {
             "only a backport",
         ),
         (
-            "sh Scripts/patch-tag.sh \"$SHA\" \"$BASE\"",
-            "counts the tag",
+            "sh Scripts/patch-tag.sh \"$SHA\" \"$BASE\" 2>\"$why\"",
+            "counts the tag, with stderr kept out of its name",
         ),
         (
             "\"$SHA:refs/tags/$TAG\"",

@@ -54,13 +54,16 @@ jobs:
         run: |
           git fetch -q origin 'refs/tags/*:refs/tags/*'
           code=0
-          out=$(sh Scripts/patch-tag.sh "$SHA" "$BASE" 2>&1) || code=$?
+          # stderr stays apart, so a git warning never lands in the tag's name.
+          why=$(mktemp)
+          tag=$(sh Scripts/patch-tag.sh "$SHA" "$BASE" 2>"$why") || code=$?
+          cat "$why" >&2
           if [ "$code" -eq 3 ]; then
-            echo "No patch release for backport PR #$NUMBER: $out" >> "$GITHUB_STEP_SUMMARY"
+            echo "No patch release for backport PR #$NUMBER: $(cat "$why")" >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
-          [ "$code" -eq 0 ] || { echo "$out" >&2; exit "$code"; }
-          echo "tag=$out" >> "$GITHUB_OUTPUT"
+          [ "$code" -eq 0 ] || exit "$code"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
 
       - name: Mint the App token
         id: app-token
