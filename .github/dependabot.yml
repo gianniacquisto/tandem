@@ -3,14 +3,14 @@ updates:
   - package-ecosystem: cargo
     directory: /rust
     schedule:
-      interval: weekly
+      interval: daily
     groups:
       cargo:
         patterns: ["*"]
   - package-ecosystem: github-actions
     directory: /
     schedule:
-      interval: weekly
+      interval: daily
     groups:
       actions:
         patterns: ["*"]
