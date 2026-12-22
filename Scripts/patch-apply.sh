@@ -35,6 +35,14 @@ git switch -q --no-track -c "$branch" "$start"
 # resolve again in every later build, so what ships is not what was tested.
 lock_fits() { (cd rust && cargo metadata --locked --format-version 1 >/dev/null); }
 
+# The versions of a crate the lock holds now, one a line.
+locked_versions() {
+  awk -v name="$1" '
+    /^name = "/ { gsub(/^name = "|"$/, ""); current = $0; next }
+    /^version = "/ && current == name { gsub(/^version = "|"$/, ""); print; current = "" }
+  ' rust/Cargo.lock
+}
+
 # Take the manifest changes and move the bumped crates, plus only what those
 # need, never the whole lock.
 rebuild() {
@@ -44,7 +52,12 @@ rebuild() {
   if [ -s "$work/manifests.patch" ]; then git apply "$work/manifests.patch" || return 1; fi
   sh "$here/lock-bumps.sh" "$work/old.lock" "$work/new.lock" > "$work/bumps" || return 1
   while read -r name old new; do
-    (cd rust && cargo update -p "$name@$old" --precise "$new") >&2 || return 1
+    # The line may hold another version than the PR moved from: an earlier
+    # update never reached it, or a bump above already moved this crate.
+    held=$(locked_versions "$name")
+    if [ -z "$held" ] || printf '%s\n' "$held" | grep -qxF "$new"; then continue; fi
+    if printf '%s\n' "$held" | grep -qxF "$old"; then held=$old; fi
+    (cd rust && cargo update -p "$name@$held" --precise "$new") >&2 || return 1
   done < "$work/bumps"
   # A manifest change with no bumped crate still has to reach the lock.
   (cd rust && cargo metadata --format-version 1 >/dev/null) || return 1
