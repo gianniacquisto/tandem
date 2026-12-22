@@ -15,13 +15,6 @@ on:
   schedule:
     - cron: "17 5 * * 1"
   workflow_dispatch:
-  # `patch-release.yml` calls this on a `release/vX.Y.Z` branch: every gate runs.
-  workflow_call:
-    inputs:
-      ref:
-        description: The branch or sha the gates run on.
-        type: string
-        required: true
 
 permissions:
   contents: read
@@ -48,21 +41,18 @@ jobs:
       run:
         working-directory: .
     outputs:
-      code: ${{ inputs.ref != '' && 'true' || steps.filter.outputs.code }}
-      platform: ${{ inputs.ref != '' && 'true' || steps.filter.outputs.platform }}
-      e2e: ${{ inputs.ref != '' && 'true' || steps.filter.outputs.e2e }}
+      code: ${{ steps.filter.outputs.code }}
+      platform: ${{ steps.filter.outputs.platform }}
+      e2e: ${{ steps.filter.outputs.e2e }}
     steps:
       - name: Check out the merge commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.ref }}
           fetch-depth: 2
           persist-credentials: false
 
       - name: Did the change touch what the gates read?
         id: filter
-        # A call runs every gate, so it skips the filter.
-        if: inputs.ref == ''
         run: |
           echo "code=$(bash Scripts/changed-paths.sh Resources/ LICENSE)" >> "$GITHUB_OUTPUT"
           echo "platform=$(bash Scripts/changed-paths.sh Resources/ LICENSE docs/ examples/ README.md CONTRIBUTING.md GLOSSARY.md DESIGN.md CLA.md NOTICE.txt AGENTS.md)" >> "$GITHUB_OUTPUT"
@@ -77,7 +67,6 @@ jobs:
       - name: Check out the source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.ref }}
           persist-credentials: false
 
       - name: "Gate: cargo deny check (advisories, licences, bans, sources)"
@@ -96,7 +85,6 @@ jobs:
       - name: Check out the source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.ref }}
           persist-credentials: false
 
       - name: Set up the Rust toolchain
@@ -127,7 +115,6 @@ jobs:
       - name: Check out the source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.ref }}
           persist-credentials: false
 
       - name: Set up the Rust toolchain
@@ -158,7 +145,6 @@ jobs:
       - name: Check out the source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.ref }}
           persist-credentials: false
 
       - name: Set up the Rust toolchain
@@ -186,7 +172,6 @@ jobs:
       - name: Check out the source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.ref }}
           persist-credentials: false
           # The em-dash check diffs HEAD^1..HEAD of the merge commit.
           fetch-depth: 2
@@ -227,7 +212,6 @@ jobs:
       - name: Check out the source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.ref }}
           persist-credentials: false
 
       - name: Set up the Rust toolchain
@@ -273,7 +257,6 @@ jobs:
       - name: Check out the source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.ref }}
           persist-credentials: false
 
       - name: Set up the Rust toolchain

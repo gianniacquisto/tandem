@@ -1,6 +1,7 @@
 //! TAN-982: the scripts behind the automatic patch release, run against scratch
 //! git repositories. `next-patch.sh` counts the next tag from the highest
-//! semver tag, `release-notes.sh` reads a patch tag's cherry-pick trailers, and
+//! semver tag, `patch-tag.sh` names a merged backport's tag (TAN-1001),
+//! `release-notes.sh` reads a patch tag's cherry-pick trailers, and
 //! `lock-bumps.sh` names the crates a lock change bumped, `patch-check.sh`
 //! refuses a merge that carries a major (TAN-988), and `pin-check.sh` says
 //! whether the plugin pin moves to a release (TAN-983).
@@ -161,34 +162,94 @@ fn next_patch_refuses_a_change_already_in_a_tag() {
     );
 }
 
-/// The history both notes tests read: v1.0.0, then feature PR A (#1) and
-/// Dependabot PR D (#2) on `main`; v1.0.1 is D cherry-picked onto v1.0.0 and
-/// merged back with `-s ours` through PR #3.
+/// A merge that a release already holds, not as a cherry-pick: `v3.4.0` was
+/// tagged on `main` after its Dependabot merge.
+#[test]
+fn next_patch_refuses_a_merge_the_latest_tag_holds() {
+    let dir = repo("held");
+    git(&dir, &["tag", "v1.0.0"]);
+    let merge = merge_pr(&dir, 2, "dependabot/cargo/dep", "dep.txt");
+    git(&dir, &["tag", "v1.1.0"]);
+    let run = sh(&dir, "next-patch.sh", &[&merge]);
+    assert_eq!(run.code, 3, "{}", run.stderr);
+}
+
+/// What `patch-backport.yml` and the PR's merge leave: `main`'s merge `picked`
+/// cherry-picked onto a backport branch and merged into `release/1.0`. Answers
+/// the merge, and records the branch as origin's, as a fetch would.
+fn backport(dir: &Path, number: u32, original: u32, picked: &str) -> String {
+    let branch = format!("backport/1.0/pr-{original}");
+    if git(dir, &["branch", "--list", "release/1.0"]).is_empty() {
+        git(dir, &["branch", "release/1.0", "v1.0.0"]);
+    }
+    git(dir, &["switch", "-q", "-c", &branch, "release/1.0"]);
+    git(dir, &["cherry-pick", "-x", "-m", "1", picked]);
+    git(dir, &["switch", "-q", "release/1.0"]);
+    let subject = format!("Merge pull request #{number} from o/{branch}");
+    git(dir, &["merge", "-q", "--no-ff", "-m", &subject, &branch]);
+    let merge = git(dir, &["rev-parse", "HEAD"]);
+    git(
+        dir,
+        &["update-ref", "refs/remotes/origin/release/1.0", &merge],
+    );
+    git(dir, &["switch", "-q", "main"]);
+    merge
+}
+
+/// The history the notes tests read: v1.0.0, then feature PR A (#1) and
+/// Dependabot PR D (#2) on `main`; v1.0.1 is D backported through PR #3.
 fn patched_history(label: &str) -> PathBuf {
     let dir = repo(label);
     git(&dir, &["tag", "v1.0.0"]);
     merge_pr(&dir, 1, "board/feature-a", "a.txt");
     let d = merge_pr(&dir, 2, "dependabot/cargo/dep", "dep.txt");
-
-    git(&dir, &["switch", "-q", "-c", "release/v1.0.1", "v1.0.0"]);
-    git(&dir, &["cherry-pick", "-x", "-m", "1", &d]);
-    git(&dir, &["tag", "v1.0.1"]);
-
-    git(&dir, &["switch", "-q", "-c", "merge-back/v1.0.1", "main"]);
-    git(&dir, &["merge", "-q", "-s", "ours", "--no-edit", "v1.0.1"]);
-    git(&dir, &["switch", "-q", "main"]);
-    git(
-        &dir,
-        &[
-            "merge",
-            "-q",
-            "--no-ff",
-            "-m",
-            "Merge pull request #3 from o/merge-back/v1.0.1",
-            "merge-back/v1.0.1",
-        ],
-    );
+    let merge = backport(&dir, 3, 2, &d);
+    git(&dir, &["tag", "v1.0.1", &merge]);
     dir
+}
+
+#[test]
+fn patch_tag_counts_on_the_line_and_carries_no_unreleased_work() {
+    let dir = patched_history("tag-next");
+    let e = merge_pr(&dir, 4, "dependabot/cargo/other", "other.txt");
+    let merge = backport(&dir, 5, 4, &e);
+    let run = sh(&dir, "patch-tag.sh", &[&merge, "release/1.0"]);
+    assert!(run.ok, "{}", run.stderr);
+    assert_eq!(run.stdout.trim(), "v1.0.2");
+    let tree = git(&dir, &["ls-tree", "--name-only", &merge]);
+    assert_eq!(tree, "dep.txt\nother.txt", "a.txt has not shipped");
+}
+
+#[test]
+fn patch_tag_skips_a_merge_already_in_a_tag() {
+    let dir = patched_history("tag-again");
+    let run = sh(&dir, "patch-tag.sh", &["v1.0.1", "release/1.0"]);
+    assert_eq!(run.code, 3, "{}", run.stderr);
+    assert!(run.stderr.contains("already in a tag"), "{}", run.stderr);
+}
+
+/// A backport that merges after the next minor shipped must not become that
+/// minor's patch: its tree is the older line's.
+#[test]
+fn patch_tag_skips_a_line_that_is_no_longer_the_latest() {
+    let dir = patched_history("tag-old-line");
+    let e = merge_pr(&dir, 4, "dependabot/cargo/other", "other.txt");
+    let merge = backport(&dir, 5, 4, &e);
+    git(&dir, &["tag", "v1.1.0", "main"]);
+    let run = sh(&dir, "patch-tag.sh", &[&merge, "release/1.0"]);
+    assert_eq!(run.code, 3, "{}", run.stderr);
+    assert!(run.stderr.contains("no more patches"), "{}", run.stderr);
+    assert_eq!(run.stdout, "");
+}
+
+#[test]
+fn patch_tag_refuses_a_commit_that_is_not_on_the_line() {
+    let dir = patched_history("tag-off-line");
+    merge_pr(&dir, 4, "board/feature-b", "b.txt");
+    let run = sh(&dir, "patch-tag.sh", &["main", "release/1.0"]);
+    assert_eq!(run.code, 1, "{}", run.stderr);
+    let run = sh(&dir, "patch-tag.sh", &["main", "main"]);
+    assert_eq!(run.code, 2, "{}", run.stderr);
 }
 
 fn bullets(notes: &str) -> Vec<String> {
@@ -207,6 +268,18 @@ fn release_notes_for_a_patch_list_only_its_dependabot_pr() {
     assert_eq!(bullets(&run.stdout), ["#2"], "{}", run.stdout);
 }
 
+/// The second patch of a line starts at the first, not at the minor.
+#[test]
+fn release_notes_for_a_second_patch_list_only_what_it_adds() {
+    let dir = patched_history("notes-second-patch");
+    let e = merge_pr(&dir, 4, "dependabot/cargo/other", "other.txt");
+    let merge = backport(&dir, 5, 4, &e);
+    git(&dir, &["tag", "v1.0.2", &merge]);
+    let run = sh(&dir, "release-notes.sh", &["v1.0.2"]);
+    assert!(run.ok, "{}", run.stderr);
+    assert_eq!(bullets(&run.stdout), ["#4"], "{}", run.stdout);
+}
+
 #[test]
 fn release_notes_for_the_next_minor_list_main_since_the_last_minor() {
     let dir = patched_history("notes-minor");
@@ -219,7 +292,7 @@ fn release_notes_for_the_next_minor_list_main_since_the_last_minor() {
     assert_eq!(
         listed,
         ["#1", "#4"],
-        "A and B, neither the patched D nor the merge-back PR:\n{}",
+        "A and B, neither the patched D nor its backport PR:\n{}",
         run.stdout
     );
 }

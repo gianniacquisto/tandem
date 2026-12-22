@@ -2,12 +2,9 @@ name: patch-notes
 
 # Write a patch release's notes with main's script (TAN-988).
 #
-# A patch tag sits on a cherry-pick onto the previous tag, so the Release run
-# there uses that older tree's release.yml and Scripts/release-notes.sh. A tree
-# from before the script knew patch tags publishes the lead line alone, and
-# every patch cut on top of it does the same until a minor release. The patch
-# itself carries only the dependency update (TAN-982), so the fix is here:
-# after the release is published, main's script rewrites its notes.
+# A patch tag sits on `release/X.Y`, so the Release run there uses that older
+# tree's release.yml and Scripts/release-notes.sh, which may not know patch
+# tags. After the release is published, main's script rewrites its notes.
 #
 # Nothing but the notes changes, so GITHUB_TOKEN is enough and the App secret
 # is not read. A run that rewrites nothing leaves one line in its step summary.
@@ -49,11 +46,12 @@ jobs:
         run: |
           skip() { echo "No notes rewrite for $TAG: $1" >> "$GITHUB_STEP_SUMMARY"; exit 0; }
           printf '%s' "$TAG" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$' || skip "it is not a vX.Y.Z release tag."
-          # A patch tag is the cherry-pick itself, with the trailer git writes.
-          message=$(git log -1 --format=%B "refs/tags/$TAG")
+          case "$TAG" in *.0) skip "it is not a patch, so the Release run's notes stand." ;; esac
+          # A patch tag is a backport's merge: what it brought in has the trailer.
+          message=$(git log --format=%B "refs/tags/$TAG^1..refs/tags/$TAG")
           case "$message" in
             *'(cherry picked from commit '*) ;;
-            *) skip "it is not a patch tag, so the Release run's notes stand." ;;
+            *) skip "it carries no backport, so the Release run's notes stand." ;;
           esac
           notes=$(sh Scripts/release-notes.sh "$TAG")
           gh release edit "$TAG" --notes "$notes"

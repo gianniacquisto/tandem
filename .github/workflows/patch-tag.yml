@@ -1,0 +1,81 @@
+name: patch-tag
+
+# Tag a merged backport as the next patch release (TAN-1001).
+#
+# `patch-backport.yml` opens a PR into `release/X.Y`; once it merges, this tags
+# the merge commit, which starts release.yml.
+#
+# `pull_request_target`, not `pull_request` or a push trigger: those read the
+# workflow file from the release branch, whose tree is an older release and may
+# not hold this file. This event always runs main's copy. It holds the App
+# secret, so it acts only on a PR already merged into a release branch from a
+# `backport/` branch of this repository, checks out main alone, and never
+# checks out or runs the PR's code.
+#
+# A run that tags nothing leaves one line in its step summary saying why.
+
+on:
+  pull_request_target:
+    types: [closed]
+    branches: ["release/*"]
+
+permissions:
+  contents: read
+
+# Two merges must not count the same tag, and a waiting run is not replaced.
+concurrency:
+  group: patch-tag
+  cancel-in-progress: false
+  queue: max
+
+jobs:
+  tag:
+    name: tag
+    if: >-
+      github.event.pull_request.merged == true &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      startsWith(github.event.pull_request.head.ref, 'backport/')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      BASE: ${{ github.event.pull_request.base.ref }}
+      SHA: ${{ github.event.pull_request.merge_commit_sha }}
+      NUMBER: ${{ github.event.pull_request.number }}
+    steps:
+      - name: Check out main and every tag
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Count the tag
+        id: version
+        run: |
+          git fetch -q origin 'refs/tags/*:refs/tags/*'
+          code=0
+          out=$(sh Scripts/patch-tag.sh "$SHA" "$BASE" 2>&1) || code=$?
+          if [ "$code" -eq 3 ]; then
+            echo "No patch release for backport PR #$NUMBER: $out" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          [ "$code" -eq 0 ] || { echo "$out" >&2; exit "$code"; }
+          echo "tag=$out" >> "$GITHUB_OUTPUT"
+
+      - name: Mint the App token
+        id: app-token
+        if: steps.version.outputs.tag != ''
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ secrets.RELEASE_APP_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+
+      - name: Push the tag
+        if: steps.version.outputs.tag != ''
+        env:
+          APP_TOKEN: ${{ steps.app-token.outputs.token }}
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          # The App token, because a GITHUB_TOKEN push starts no release.yml.
+          git push "https://x-access-token:${APP_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "$SHA:refs/tags/$TAG"
+          echo "Tagged $TAG at $SHA (backport PR #$NUMBER); release.yml publishes it." >> "$GITHUB_STEP_SUMMARY"

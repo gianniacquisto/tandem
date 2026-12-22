@@ -9,9 +9,9 @@
 #
 # It exits non-zero, with the reason on stderr, when there is nothing to cut:
 #   1  the next tag already exists, locally or on origin (two merges raced);
-#   3  <merge-sha> is already in a tag: a patch tag's history carries the
-#      `(cherry picked from commit <sha>)` trailer `git cherry-pick -x` writes,
-#      so a re-run of the same merge cuts nothing.
+#   3  <merge-sha> is already in a tag: a tag's history holds the commit, or
+#      carries the `(cherry picked from commit <sha>)` trailer
+#      `git cherry-pick -x` writes, so a re-run of the same merge cuts nothing.
 #   2  usage, or no `vX.Y.Z` tag at all.
 set -eu
 
@@ -47,7 +47,8 @@ fi
 
 if [ -n "$sha" ]; then
   full=$(git rev-parse --verify "$sha^{commit}")
-  if [ -n "$(git log --tags --fixed-strings --grep="(cherry picked from commit $full)" -n 1 --format=%H)" ]; then
+  if [ -n "$(git tag --contains "$full" --list 'v[0-9]*')" ] \
+    || [ -n "$(git log --tags --fixed-strings --grep="(cherry picked from commit $full)" -n 1 --format=%H)" ]; then
     echo "next-patch.sh: $full is already in a tag" >&2
     exit 3
   fi

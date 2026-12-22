@@ -1,6 +1,6 @@
 # CI
 
-Two workflows run the checks and the release. [`ci.yml`](../.github/workflows/ci.yml) (`CI`) runs on every pull request, on every push to `main`, weekly for `deny`, and when `patch-release.yml` calls it on a release branch. [`release.yml`](../.github/workflows/release.yml) builds, verifies, attests and publishes the archives; [releasing.md](releasing.md) describes it.
+Two workflows run the checks and the release. [`ci.yml`](../.github/workflows/ci.yml) (`CI`) runs on every pull request, on every push to `main`, and weekly for `deny`. A backport PR into `release/X.Y` runs that branch's own copy ([automatic patch releases](releasing.md#automatic-patch-releases)). [`release.yml`](../.github/workflows/release.yml) builds, verifies, attests and publishes the archives; [releasing.md](releasing.md) describes it.
 
 ## CI jobs
 
@@ -24,7 +24,6 @@ Two workflows run the checks and the release. [`ci.yml`](../.github/workflows/ci
 - `code` skips when every file is under `Resources/` or is `LICENSE`. It gates the Ubuntu legs. Cargo tests read `docs/`, `examples/`, `GLOSSARY.md`, `NOTICE.txt` and `AGENTS.md` (the doc-drift, ADR, label and notice tests), so a docs-only pull request still runs them, once, on Ubuntu.
 - `platform` skips when every file is under `Resources/`, `docs/` or `examples/`, or is one of `LICENSE`, `README.md`, `CONTRIBUTING.md`, `GLOSSARY.md`, `DESIGN.md`, `CLA.md`, `NOTICE.txt` and `AGENTS.md`. It gates the macOS and Windows legs of `clippy` and `test`, and `contention`. `Fixtures/` is not on it, because tests read it as data.
 - `e2e` skips on the `platform` list plus `Fixtures/`.
-- A call from `patch-release.yml` sets every answer to `true`.
 
 A skipped leg still reports under its own name. The gate is on the steps and on the setup action's `enabled` input, never on the job, because a required check that a skipped job never reports reads "Expected" forever. A `push` to `main` ignores `Resources/**` and `LICENSE` through `paths-ignore`.
 
@@ -32,7 +31,7 @@ A skipped leg still reports under its own name. The gate is on the steps and on 
 
 `main`'s branch protection matches required checks by job name only, and requires no up-to-date branch. Renaming a workflow file or its `name:` breaks nothing. Renaming a job does, and so does a required job that reports nowhere.
 
-Required: `fmt`, `clippy` and `test` on all three OSes, `contention (windows-latest)` and `release`. Adding `repo-checks` and `e2e` is an admin step after the first `main` run reports them (Settings, Branches). `deny` is not required on purpose: a new advisory would turn unrelated pull requests red, so it runs on every pull request and weekly instead. `contention` stays required until the test suite review (TAN-978) decides.
+Required: `fmt`, `clippy` and `test` on all three OSes, `contention (windows-latest)` and `release`. Adding `repo-checks` and `e2e` is an admin step after the first `main` run reports them (Settings, Branches). `release/*` requires the same checks, through its own rule. `deny` is not required on purpose: a new advisory would turn unrelated pull requests red, so it runs on every pull request and weekly instead. `contention` stays required until the test suite review (TAN-978) decides.
 
 ## Why `contention` exists
 
