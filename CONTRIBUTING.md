@@ -23,7 +23,8 @@ Apple silicon Mac or x86_64 Linux machine is only for shipped-binary work.
   `~/.local/bin`; on macOS it strips the quarantine flag. `install.ps1` is its
   Windows twin (user PATH, `%LOCALAPPDATA%\Programs\tandem`); its suite,
   `Scripts/test_install.ps1`, runs under Windows PowerShell 5.1 in the
-  Windows build job of `release.yml` against the zip that job just packaged.
+  Windows build job (`.github/actions/build-archive`) against the zip that job
+  just packaged: on every `v*` tag, and on a PR that touches packaging.
   `Scripts/test_update.ps1` runs after it there and walks `tandem update`
   replacing a running `tandem.exe` against a loopback release server: that
   job holds the only release-stamped Windows binary, and a dev build refuses to

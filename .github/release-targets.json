@@ -1,0 +1,7 @@
+[
+  { "os": "macos-latest", "target": "darwin-arm64", "ext": "tar.gz", "artifact": "macos", "triple": "" },
+  { "os": "macos-latest", "target": "darwin-x86_64", "ext": "tar.gz", "artifact": "macos-x86_64", "triple": "x86_64-apple-darwin" },
+  { "os": "ubuntu-latest", "target": "linux-x86_64", "ext": "tar.gz", "artifact": "linux", "triple": "x86_64-unknown-linux-musl" },
+  { "os": "ubuntu-24.04-arm", "target": "linux-arm64", "ext": "tar.gz", "artifact": "linux-arm64", "triple": "aarch64-unknown-linux-musl" },
+  { "os": "windows-latest", "target": "windows-x86_64", "ext": "zip", "artifact": "windows", "triple": "" }
+]

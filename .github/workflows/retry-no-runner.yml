@@ -1,0 +1,49 @@
+name: retry-no-runner
+
+# Re-run the jobs GitHub never gave a runner (TAN-1007). The rules live in
+# Scripts/retry-no-runner.sh; docs/ci.md says what is retried.
+#
+# A schedule, not `workflow_run`: a retry would otherwise start only from the
+# end of the one before it. `actions: write` is the re-run call. Nothing from
+# the run it retries is checked out, downloaded or run.
+
+on:
+  schedule:
+    - cron: "7-59/10 * * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Only list what would be re-run
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: retry-no-runner
+  cancel-in-progress: false
+
+jobs:
+  retry:
+    name: retry
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: write
+      checks: read
+      pull-requests: read
+    steps:
+      - name: Check out main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+
+      - name: Re-run the jobs that got no runner
+        env:
+          GH_TOKEN: ${{ github.token }}
+          # A scheduled run acts; a manual one is a dry run unless unticked.
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
+        run: sh Scripts/retry-no-runner.sh

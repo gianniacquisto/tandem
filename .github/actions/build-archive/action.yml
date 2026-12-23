@@ -1,0 +1,168 @@
+name: Build an archive
+description: Build, package, smoke and test the `tandem` archive of one target.
+
+# One leg of the `build` matrix in `ci.yml` and `release.yml`. The caller checks
+# out the source, sets up the toolchain and uploads `dist/`.
+
+inputs:
+  target:
+    description: The platform in the archive's name, e.g. `linux-x86_64`.
+    required: true
+  ext:
+    description: "`tar.gz` or `zip`."
+    required: true
+  triple:
+    description: The cross target to build for; empty builds for the runner's own.
+    default: ""
+  version:
+    description: The version to stamp; empty takes a `v*` tag's, else `0.0.0`.
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    - name: Resolve the version
+      shell: bash
+      env:
+        ASKED: ${{ inputs.version }}
+      run: |
+        if [ -n "$ASKED" ]; then
+          echo "version=$ASKED" >> "$GITHUB_ENV"
+        elif [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+          echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
+        else
+          echo "version=0.0.0" >> "$GITHUB_ENV"
+        fi
+
+    - name: Add the cross target and the musl linker
+      if: inputs.triple != ''
+      shell: bash
+      working-directory: rust
+      run: |
+        rustup target add "${{ inputs.triple }}"
+        # Static Linux: musl-gcc is the C compiler for rusqlite's bundled SQLite.
+        if [[ "${{ inputs.triple }}" == *-linux-musl ]]; then
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq musl-tools
+        fi
+
+    - name: Build the binary
+      shell: bash
+      working-directory: rust
+      run: |
+        if [ -n "${{ inputs.triple }}" ]; then
+          TANDEM_VERSION="$version" cargo build --release -p tandem --target "${{ inputs.triple }}"
+          echo "bindir=rust/target/${{ inputs.triple }}/release" >> "$GITHUB_ENV"
+        else
+          TANDEM_VERSION="$version" cargo build --release -p tandem
+          echo "bindir=rust/target/release" >> "$GITHUB_ENV"
+        fi
+
+    - name: "Verify: the Linux binary is static"
+      if: contains(inputs.triple, 'linux-musl')
+      shell: bash
+      run: |
+        file "$bindir/tandem"
+        # ldd exits non-zero on a static binary, so its words are read, not its code.
+        linked="$(ldd "$bindir/tandem" 2>&1 || true)"
+        if echo "$linked" | grep -qv "not a dynamic executable\|statically linked"; then
+          echo "::error::the musl binary is dynamically linked"
+          exit 1
+        fi
+
+    - name: Package the archive (tar.gz)
+      if: inputs.ext == 'tar.gz'
+      shell: bash
+      run: |
+        archive="tandem-$version-${{ inputs.target }}.tar.gz"
+        staging="$RUNNER_TEMP/package"
+        mkdir -p "$staging" dist
+        cp "$bindir/tandem" "$staging/tandem"
+        chmod +x "$staging/tandem"
+        cp LICENSE NOTICE.txt "$staging/"
+        tar -czf "dist/$archive" -C "$staging" tandem LICENSE NOTICE.txt
+        listing="$(tar -tzf "dist/$archive")"
+        echo "$listing"
+        for member in tandem LICENSE NOTICE.txt; do
+          if ! echo "$listing" | grep -qx "$member"; then
+            echo "::error::the archive lacks $member"
+            exit 1
+          fi
+        done
+
+    - name: Package the archive (zip)
+      if: inputs.ext == 'zip'
+      shell: pwsh
+      run: |
+        $archive = "tandem-$env:version-${{ inputs.target }}.zip"
+        New-Item -ItemType Directory -Force -Path dist, "$env:RUNNER_TEMP\package" | Out-Null
+        Copy-Item "$env:bindir\tandem.exe" "$env:RUNNER_TEMP\package\tandem.exe"
+        Copy-Item LICENSE, NOTICE.txt "$env:RUNNER_TEMP\package\"
+        Compress-Archive -Path "$env:RUNNER_TEMP\package\tandem.exe", "$env:RUNNER_TEMP\package\LICENSE", "$env:RUNNER_TEMP\package\NOTICE.txt" -DestinationPath "dist\$archive"
+        Get-ChildItem dist
+        Add-Type -AssemblyName System.IO.Compression.FileSystem
+        $zip = [System.IO.Compression.ZipFile]::OpenRead((Resolve-Path "dist\$archive"))
+        $names = $zip.Entries | ForEach-Object { $_.FullName }
+        $zip.Dispose()
+        $names
+        foreach ($member in "tandem.exe", "LICENSE", "NOTICE.txt") {
+          if ($names -notcontains $member) {
+            Write-Output "::error::the archive lacks $member"
+            exit 1
+          }
+        }
+
+    - name: "Smoke: the extracted tar.gz archive serves the board"
+      if: inputs.ext == 'tar.gz'
+      shell: bash
+      run: |
+        # Smoke the bytes the tag publishes, not the build tree: untar the
+        # archive just written and run the binary a user would get. A wrong
+        # member name, a lost executable bit or a mislaid layout fails here
+        # rather than on someone's first install.
+        smoke="$RUNNER_TEMP/smoke"
+        mkdir -p "$smoke"
+        tar -xzf "dist/tandem-$version-${{ inputs.target }}.tar.gz" -C "$smoke"
+        test -x "$smoke/tandem"
+        if [ "${{ inputs.target }}" = darwin-x86_64 ]; then
+          if arch -x86_64 /usr/bin/true 2>/dev/null; then
+            echo "darwin-x86_64: Rosetta is available, running the full smoke under it"
+            arch -x86_64 bash Scripts/smoke-binary.sh "$smoke/tandem" "$version"
+          else
+            echo "darwin-x86_64: no Rosetta on this runner, smoking --version only"
+            printed=$("$smoke/tandem" --version)
+            case "$printed" in
+              *"$version"*) echo "--version printed '$printed'" ;;
+              *) echo "::error::--version printed '$printed', not $version"; exit 1 ;;
+            esac
+          fi
+        else
+          bash Scripts/smoke-binary.sh "$smoke/tandem" "$version"
+        fi
+
+    - name: "Smoke: the extracted zip archive serves the board"
+      if: inputs.ext == 'zip'
+      shell: pwsh
+      run: ./Scripts/smoke-binary.ps1 -Archive "dist\tandem-$($env:version)-${{ inputs.target }}.zip" -Version $env:version
+
+    - name: "Test: install.ps1 installs the zip just built (Windows PowerShell 5.1)"
+      if: inputs.ext == 'zip'
+      # `shell: powershell` is Windows PowerShell 5.1, what a stock Windows
+      # user runs; the suite starts the installer in a child powershell.exe.
+      shell: powershell
+      run: ./Scripts/test_install.ps1 -Archive "dist\tandem-$($env:version)-${{ inputs.target }}.zip" -Version $env:version
+
+    - name: "Test: tandem update replaces a running tandem.exe from the zip just built"
+      if: inputs.ext == 'zip'
+      # The only release-stamped Windows binary is this job's, and a dev build
+      # refuses to update, so the whole verb runs here: against a local release
+      # server on loopback, with a serve running from the binary it replaces.
+      shell: powershell
+      run: ./Scripts/test_update.ps1 -Archive "dist\tandem-$($env:version)-${{ inputs.target }}.zip" -Version $env:version
+
+    # macOS has a BSD userland, which no other job runs this suite on: it runs here
+    # whenever a change to packaging builds this target.
+    - name: "Test: the installer and stager suites (macOS)"
+      if: inputs.target == 'darwin-arm64'
+      shell: bash
+      run: bash Scripts/test_install.sh

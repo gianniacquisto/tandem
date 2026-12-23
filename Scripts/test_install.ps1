@@ -1,5 +1,5 @@
 # Tests for Scripts/install.ps1, run under Windows PowerShell 5.1 (powershell.exe)
-# in release.yml's Windows build job against the zip that job just packaged. The
+# by the build-archive action's Windows leg against the zip it just packaged. The
 # installer runs as a user runs it, in a child powershell.exe, against a local
 # directory standing in for the release (TANDEM_BASE_URL) with a temp
 # LOCALAPPDATA, and a file standing in for the user PATH value

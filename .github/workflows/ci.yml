@@ -44,6 +44,7 @@ jobs:
       code: ${{ steps.filter.outputs.code }}
       platform: ${{ steps.filter.outputs.platform }}
       e2e: ${{ steps.filter.outputs.e2e }}
+      targets: ${{ steps.targets.outputs.targets }}
     steps:
       - name: Check out the merge commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -57,6 +58,26 @@ jobs:
           echo "code=$(bash Scripts/changed-paths.sh Resources/ LICENSE)" >> "$GITHUB_OUTPUT"
           echo "platform=$(bash Scripts/changed-paths.sh Resources/ LICENSE docs/ examples/ README.md CONTRIBUTING.md GLOSSARY.md DESIGN.md CLA.md NOTICE.txt AGENTS.md)" >> "$GITHUB_OUTPUT"
           echo "e2e=$(bash Scripts/changed-paths.sh Resources/ LICENSE docs/ examples/ Fixtures/ README.md CONTRIBUTING.md GLOSSARY.md DESIGN.md CLA.md NOTICE.txt AGENTS.md)" >> "$GITHUB_OUTPUT"
+
+      # One Linux archive, or all five when the change touches what packaging
+      # reads. Only an answer of `false` narrows the list.
+      - name: Which targets does the change build?
+        id: targets
+        run: |
+          packaging=$(bash Scripts/touches-paths.sh \
+            .github/workflows/release.yml .github/release-targets.json \
+            .github/actions/build-archive/ .github/actions/rust-setup/ \
+            Scripts/install.sh Scripts/install.ps1 Scripts/stage-release-assets.sh \
+            Scripts/smoke-binary.sh Scripts/smoke-binary.ps1 \
+            Scripts/test_install.ps1 Scripts/test_update.ps1 \
+            rust/Cargo.lock rust/rust-toolchain.toml 'rust/*Cargo.toml' 'rust/*build.rs') || packaging=true
+          rows=.github/release-targets.json
+          if [ "$packaging" = false ]; then
+            targets=$(jq -c '[.[] | select(.target == "linux-x86_64")]' "$rows")
+          else
+            targets=$(jq -c . "$rows")
+          fi
+          echo "targets=$targets" >> "$GITHUB_OUTPUT"
 
   # Supply-chain audit; also weekly, and not required.
   deny:
@@ -91,9 +112,7 @@ jobs:
         id: setup
         uses: ./.github/actions/rust-setup
         with:
-          cache: "false"
           enabled: ${{ needs.changes.outputs.code }}
-          key: fmt
 
       - name: "Gate: cargo fmt --check"
         if: needs.changes.outputs.code != 'false'
@@ -110,7 +129,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, ubuntu-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest]
     steps:
       - name: Check out the source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -121,19 +140,18 @@ jobs:
         id: setup
         uses: ./.github/actions/rust-setup
         with:
-          cache: "false"
           enabled: ${{ env.GATES }}
-          key: clippy
 
       - name: "Gate: cargo clippy -D warnings"
         if: env.GATES != 'false'
         run: cargo clippy --all-targets -- -D warnings
 
-  # The full cargo test suite per OS.
+  # The full cargo test suite per OS, and clippy for macOS.
   test:
     name: test (${{ matrix.os }})
     needs: changes
-    runs-on: ${{ matrix.os }}
+    # A docs-only PR skips every macOS step, so it reports the name from Ubuntu.
+    runs-on: ${{ matrix.os == 'macos-latest' && needs.changes.outputs.platform == 'false' && 'ubuntu-latest' || matrix.os }}
     timeout-minutes: ${{ matrix.os == 'windows-latest' && 30 || 15 }}
     env:
       GATES: ${{ matrix.os == 'ubuntu-latest' && needs.changes.outputs.code || needs.changes.outputs.platform }}
@@ -151,13 +169,16 @@ jobs:
         id: setup
         uses: ./.github/actions/rust-setup
         with:
-          cache: "false"
           enabled: ${{ env.GATES }}
-          key: test
 
       - name: "Gate: cargo test"
         if: env.GATES != 'false'
         run: cargo test
+
+      # macOS clippy shares this runner, because macOS runners are often short (TAN-1009).
+      - name: "Gate: cargo clippy -D warnings (macOS)"
+        if: ${{ !cancelled() && matrix.os == 'macos-latest' && env.GATES != 'false' && steps.setup.outcome == 'success' }}
+        run: cargo clippy --all-targets -- -D warnings
 
   # The repo's own script checks: retired paths, em dashes, installer, dev script, notice.
   repo-checks:
@@ -179,9 +200,6 @@ jobs:
       - name: Set up the Rust toolchain
         id: setup
         uses: ./.github/actions/rust-setup
-        with:
-          cache: "false"
-          key: repo-checks
 
       - name: "Gate: the tree names no retired path"
         run: bash Scripts/check-retired-paths.sh
@@ -218,9 +236,7 @@ jobs:
         id: setup
         uses: ./.github/actions/rust-setup
         with:
-          cache: "false"
           enabled: ${{ env.GATES }}
-          key: contention
 
       - name: "Gate: the contention cases, ten times (Windows)"
         # Each run asserts that exactly one test ran: `--exact` with a renamed
@@ -246,6 +262,101 @@ jobs:
             }
           }
 
+  # Builds, smokes and uploads the release archive of each target `changes` names.
+  build:
+    name: build (${{ matrix.target }})
+    needs: changes
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: .
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.changes.outputs.targets) }}
+    steps:
+      - name: Check out the source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up the Rust toolchain
+        uses: ./.github/actions/rust-setup
+
+      - name: Build, package and smoke the archive
+        uses: ./.github/actions/build-archive
+        with:
+          target: ${{ matrix.target }}
+          ext: ${{ matrix.ext }}
+          triple: ${{ matrix.triple }}
+          version: "0.0.0"
+
+      - name: Upload the archive
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tandem-${{ matrix.artifact }}
+          path: dist
+
+  # Stages and verifies the archives just built, as a release would.
+  package:
+    name: package
+    needs: [changes, build]
+    # The weekly run is `deny` alone, so there is no build to judge.
+    if: ${{ !cancelled() && github.event_name != 'schedule' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      # A failed or skipped build turns this job red. The step's name is what
+      # Scripts/retry-no-runner.sh reads as a knock-on failure.
+      - name: "Verify: the builds are green"
+        env:
+          BUILD_RESULT: ${{ needs.build.result }}
+        run: |
+          if [ "$BUILD_RESULT" != "success" ]; then
+            echo "::error::packaging needs the build green (build: $BUILD_RESULT)"
+            exit 1
+          fi
+
+      - name: Check out the source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Download the archives
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: tandem-*
+          merge-multiple: true
+          path: dist
+
+      - name: "Verify: every listed archive is present"
+        env:
+          TARGETS: ${{ needs.changes.outputs.targets }}
+        run: |
+          rows=$(jq -er '.[] | "\(.target).\(.ext)"' <<< "$TARGETS")
+          test -n "$rows" || { echo "::error::the targets list is empty"; exit 1; }
+          for row in $rows; do
+            test -f "dist/tandem-0.0.0-$row" || { echo "::error::no archive for $row"; exit 1; }
+          done
+          ls -l dist
+
+      - name: Stage install.sh, install.ps1 and SHA256SUMS
+        run: |
+          Scripts/stage-release-assets.sh 0.0.0 dist
+          cat dist/SHA256SUMS
+
+      - name: "Verify: the staged manifest checks out"
+        run: |
+          cd dist
+          sha256sum -c SHA256SUMS
+          grep -q "DEFAULT_VERSION=\"0.0.0\"" install.sh
+          grep -q "\$DefaultVersion = \"0.0.0\"" install.ps1
 
   # The Playwright browser suite against a real `tandem serve`, in three engines.
   e2e:
@@ -263,9 +374,7 @@ jobs:
         id: setup
         uses: ./.github/actions/rust-setup
         with:
-          cache: "false"
           enabled: ${{ needs.changes.outputs.e2e }}
-          key: e2e
 
       - name: Set up Node
         if: needs.changes.outputs.e2e != 'false'
