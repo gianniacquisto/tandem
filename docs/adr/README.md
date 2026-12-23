@@ -37,7 +37,7 @@ The status comes from each record's own header and from the "Prior records" list
 | 0002 | [App distribution](0002-app-distribution.md) | Superseded by 0003 | Homebrew formula and cask link. |
 | 0003 | [Distribution](0003-distribution.md) | Superseded by 0046 | Prebuilt cask. |
 | 0004 | [Vault protocol](0004-vault-protocol.md) | In force | Per-note files, the sidecar lock, atomic writes. |
-| 0005 | [Wikilink rename rewriting](0005-wikilink-rename-rewriting.md) | In force as amended | A rename made through Tandem rewrites the links that pointed at the note. Its link grammar gains the typed `project:` and `label:` forms (0054). |
+| 0005 | [Wikilink rename rewriting](0005-wikilink-rename-rewriting.md) | In force as amended | A rename made through Tandem rewrites the links that pointed at the note. Its link grammar gains the typed `project:` and `label:` forms (0054) and `[[/Name]]` for a root note whose name is shared. |
 | 0006 | [Stored order and sections](0006-stored-order-and-sections.md) | In force, amended by 0031 | The order now lives in `position` columns. |
 | 0007 | [Locked directory](0007-locked-directory.md) | In force | One primitive owns the lock and atomic-write mechanics. |
 | 0008 | [Vault path rule](0008-vault-path-rule.md) | In force | One validation rule for note paths. |

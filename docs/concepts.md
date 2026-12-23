@@ -77,7 +77,7 @@ The `X-Tandem-Agent` header only accepts lowercase letters, digits and hyphens; 
 The **notes** are Tandem's store, in `~/.tandem/notes/`: markdown files you can open in any editor or keep in git. The board shows and edits them, and agents read and write them through the `note_*` MCP tools.
 
 - A **note** is one `.md` file. Its path is its identity.
-- A **wikilink**, `[[name]]`, links one note to another by name, case-insensitively, with an optional `#heading` and `|alias`. A wikilink that matches no note is a **broken link**, and a note no other note links to is an **orphan**. `tandem-cli note links` reports both.
+- A **wikilink**, `[[name]]`, links one note to another by name, case-insensitively, with an optional `#heading` and `|alias`. When notes share a name, write the path, `[[folder/name]]`, or `[[/name]]` for a note at the root. A wikilink that matches no note is a **broken link**, and a note no other note links to is an **orphan**. `tandem-cli note links` reports both.
 - Moving or renaming a note through Tandem rewrites every wikilink that points at it.
 - A URL in a ticket description, a comment or a note is a link: `https://`, `http://`, `www.` and `[label](url)`, with `mailto:` links too, and an outside link opens in a new tab. In the live editor a plain click places the caret; Cmd/Ctrl+click on a link, or Cmd/Ctrl+Enter with the caret in it, opens it.
 

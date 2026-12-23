@@ -10388,6 +10388,7 @@ async fn get_notes_targets_answers_projects_labels_and_each_notes_shortest_targe
     let notes = vault(&store);
     for path in [
         "Plain.md",
+        "Port.md",
         "a/Port.md",
         "b/Port.md",
         "projects/alpha/Inside.md",
@@ -10426,6 +10427,7 @@ async fn get_notes_targets_answers_projects_labels_and_each_notes_shortest_targe
     };
     assert_eq!(target("Plain.md"), "Plain");
     assert_eq!(target("projects/alpha/Inside.md"), "Inside");
+    assert_eq!(target("Port.md"), "/Port");
     assert_eq!(target("a/Port.md"), "a/Port");
     assert_eq!(target("b/Port.md"), "b/Port");
 }
