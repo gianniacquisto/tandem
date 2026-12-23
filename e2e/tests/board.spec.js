@@ -468,7 +468,7 @@ test.describe('Tandem serve browser suite', () => {
       await field.fill('taken');
       await field.press('Enter');
       await expect(row.locator('[data-label-slot]')).toHaveText('Not saved');
-      await expect(row.locator('[data-label-note]')).toContainText('already exists');
+      await expect(row.locator('[data-label-note]')).toHaveText('Not saved: A label named "taken" already exists. Escape puts back the saved name.');
       await expect(field).toHaveValue('taken');
       await field.press('Escape');
       await expect(field).toHaveValue('ui');
@@ -1451,6 +1451,40 @@ test.describe('Tandem serve browser suite', () => {
       await page.keyboard.press('Enter');
       await expect(page).toHaveURL(new RegExp(`/tickets/${ref}`));
       await expect(page.locator('body')).toContainText('First card');
+    } finally {
+      await srv.stop();
+    }
+  });
+
+  test('31. a refused save in the sheet shows its reason with a single full stop', async ({ page }, testInfo) => {
+    const srv = await startServer();
+    try {
+      await page.goto(`${srv.baseURL}/tickets/${srv.ticket.id}`);
+      const sheet = page.locator('.sheet');
+      await expect(sheet).toBeVisible();
+      const note = sheet.locator('[data-field-note="title"]');
+      const before = JSON.parse(srv.cli(['ticket', 'show', '--id', srv.ticket.ref])).title;
+
+      // The server refuses an empty title; its reason ends in a full stop, and the note adds one.
+      await sheet.locator('.sheet__title').fill('');
+      await sheet.locator('.sheet__title').blur();
+      await expect(note).toHaveText('Not saved: Title is empty. Provide a non-empty ticket title and try again. Retry');
+      const kept = JSON.parse(srv.cli(['ticket', 'show', '--id', srv.ticket.ref])).title;
+      expect(kept).toBe(before);
+
+      // The script's own reason has no stop, and the note still ends with one.
+      await page.route(/\/tickets\/.*\/field/, (route) => route.abort());
+      await sheet.locator('.sheet__title').fill('Retitled');
+      await sheet.locator('.sheet__title').blur();
+      await expect(note).toHaveText('Not saved: the server did not answer. Retry');
+      await note.getByRole('button', { name: 'Retry' }).click();
+      await expect(note).toHaveText('Not saved: the server did not answer. Retry');
+
+      await testInfo.attach('end-state', {
+        body: await page.screenshot({ fullPage: true }),
+        contentType: 'image/png',
+      });
+      await page.unroute(/\/tickets\/.*\/field/);
     } finally {
       await srv.stop();
     }
