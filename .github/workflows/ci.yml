@@ -363,7 +363,7 @@ jobs:
     name: e2e
     needs: changes
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - name: Check out the source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -393,7 +393,12 @@ jobs:
         working-directory: ${{ github.workspace }}/e2e
         run: |
           npm ci
-          npx playwright install --with-deps chromium firefox webkit
+          # It takes under a minute, but a download can hang or a mirror refuse.
+          for try in 1 2 3; do
+            timeout -k 10 180 npx playwright install --with-deps chromium firefox webkit && exit 0
+            echo "::warning::the browser install failed or hung (try $try of 3)"
+          done
+          exit 1
 
       - name: "Gate: Playwright browser suite (Chromium, Firefox, WebKit)"
         if: needs.changes.outputs.e2e != 'false'

@@ -13,7 +13,7 @@ Two workflows run the checks and the release, and [a third](#retries-when-a-job-
 | `test (<os>)` | macos, ubuntu, windows | `cargo test`; on macOS also `cargo clippy -D warnings` | `code` on Ubuntu, `platform` elsewhere | yes, all three |
 | `repo-checks` | ubuntu | The retired-path scan, the em-dash check and its test, the installer and stager suite, the dev-script suite, the plugin notice suite | none | yes |
 | `contention (windows-latest)` | windows | Four store cases that flaked on this runner, ten times each | `platform` | yes, until the test suite review decides |
-| `e2e` | ubuntu | The Playwright browser suite in Chromium, Firefox and WebKit, with the report uploaded | `e2e` | yes |
+| `e2e` | ubuntu | The Playwright browser suite in Chromium, Firefox and WebKit, with the report uploaded; the browser install gets three tries of three minutes | `e2e` | yes |
 | `build (<target>)` | the target's | The [build-archive action](../.github/actions/build-archive/action.yml): the release archive as version `0.0.0`, smoked, uploaded as `tandem-<artifact>` | [targets](#targets) | no |
 | `package` | ubuntu | Fails unless `build` succeeded, then stages the listed archives with the installers and verifies `SHA256SUMS` | none | yes |
 
