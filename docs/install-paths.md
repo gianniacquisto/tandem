@@ -13,7 +13,7 @@ A release publishes five archives, `install.sh`, `install.ps1` and one `SHA256SU
 | `tandem-<version>-windows-x86_64.zip` | Windows on x86_64 | a line in `SHA256SUMS` |
 | `install.sh` | macOS and Linux, one line | a line in `SHA256SUMS`, and `DEFAULT_VERSION` stamped to the tag |
 | `install.ps1` | Windows, one line | a line in `SHA256SUMS`, and `$DefaultVersion` stamped to the tag |
-| `SHA256SUMS` | the manifest | the `release` job runs the digest check over `dist` before publishing |
+| `SHA256SUMS` | the manifest | the Release workflow's `stage` job runs the digest check over `dist` before publishing |
 
 ## The one-liner
 

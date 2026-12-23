@@ -172,9 +172,6 @@ jobs:
       - name: Set up the Rust toolchain
         if: steps.line.outputs.go == 'true' && steps.line.outputs.resume == ''
         uses: ./.github/actions/rust-setup
-        with:
-          cache: "false"
-          key: patch-backport
 
       - name: Apply the merge to the release line
         id: apply

@@ -503,11 +503,13 @@ fn one_failing_call_does_not_stop_the_other_runs() {
     assert!(out.summary.contains("run 10"), "{}", out.summary);
 }
 
-/// The knock-on rule names a step of `release.yml`.
+/// The knock-on rule names a step of `ci.yml`'s `package` and of
+/// `release.yml`'s `stage`.
 #[test]
-fn the_knock_on_step_name_is_the_one_release_yml_uses() {
+fn the_knock_on_step_name_is_the_one_both_aggregators_use() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     for file in [
+        ".github/workflows/ci.yml",
         ".github/workflows/release.yml",
         "Scripts/retry-no-runner.sh",
     ] {

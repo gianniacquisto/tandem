@@ -12,8 +12,8 @@
 # Scripts/install.ps1 to <dist-dir>/install.ps1 with its $DefaultVersion set the
 # same way, then writes <dist-dir>/SHA256SUMS with one line per published
 # verifiable asset: every `tandem-<version>-*` archive present and the two
-# staged scripts. The release job
-# uploads them and `sha256sum -c SHA256SUMS` (or `shasum -a 256 -c`) over dist
+# staged scripts. The `stage` job of
+# the Release workflow uploads them and `sha256sum -c SHA256SUMS` (or `shasum -a 256 -c`) over dist
 # stays the handoff check.
 set -eu
 

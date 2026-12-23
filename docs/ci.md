@@ -1,12 +1,12 @@
 # CI
 
-Two workflows run the checks and the release, and [a third](#retries-when-a-job-got-no-runner) retries a job that never got a runner. [`ci.yml`](../.github/workflows/ci.yml) (`CI`) runs on every pull request, on every push to `main`, and weekly for `deny`. A backport PR into `release/X.Y` runs that branch's own copy ([automatic patch releases](releasing.md#automatic-patch-releases)). [`release.yml`](../.github/workflows/release.yml) builds, verifies, attests and publishes the archives; [releasing.md](releasing.md) describes it.
+Two workflows run the checks and the release, and [a third](#retries-when-a-job-got-no-runner) retries a job that never got a runner. [`ci.yml`](../.github/workflows/ci.yml) (`CI`) runs on every pull request, on every push to `main`, and weekly for `deny`. A backport PR into `release/X.Y` runs that branch's own copy ([automatic patch releases](releasing.md#automatic-patch-releases)). [`release.yml`](../.github/workflows/release.yml) (`Release`) runs on a `v*` tag and on a manual dispatch, and builds, verifies, attests and publishes the archives; [releasing.md](releasing.md) describes it.
 
 ## CI jobs
 
 | Job | Runner | What it runs | Filter | Required |
 | --- | --- | --- | --- | --- |
-| `changes` | ubuntu | Prints the `code` and `platform` answers and the `e2e` answer from `Scripts/changed-paths.sh` | none | no |
+| `changes` | ubuntu | Prints the `code`, `platform` and `e2e` answers from `Scripts/changed-paths.sh`, and the `targets` to package | none | no |
 | `deny` | ubuntu | `cargo deny check` (advisories, licences, bans, sources) | none, also weekly | no |
 | `fmt` | ubuntu | `cargo fmt --check` | `code` | yes |
 | `clippy (<os>)` | ubuntu, windows | `cargo clippy -D warnings` | `code` on Ubuntu, `platform` on Windows | yes, both |
@@ -14,8 +14,21 @@ Two workflows run the checks and the release, and [a third](#retries-when-a-job-
 | `repo-checks` | ubuntu | The retired-path scan, the em-dash check and its test, the installer and stager suite, the dev-script suite, the plugin notice suite | none | yes |
 | `contention (windows-latest)` | windows | Four store cases that flaked on this runner, ten times each | `platform` | yes, until the test suite review decides |
 | `e2e` | ubuntu | The Playwright browser suite in Chromium, Firefox and WebKit, with the report uploaded | `e2e` | yes |
+| `build (<target>)` | the target's | The [build-archive action](../.github/actions/build-archive/action.yml): the release archive as version `0.0.0`, smoked, uploaded as `tandem-<artifact>` | [targets](#targets) | no |
+| `package` | ubuntu | Fails unless `build` succeeded, then stages the listed archives with the installers and verifies `SHA256SUMS` | none | yes |
 
-`release.yml`'s required check, `release`, is unchanged here.
+## Release jobs
+
+| Job | Runner | What it does | Permissions |
+| --- | --- | --- | --- |
+| `targets` | ubuntu | Reads every row of the targets file for the matrix | read |
+| `build (<target>)` | the target's | The same build-archive action, for all five, stamped with the tag's version (`0.0.0` on a dispatch) | read |
+| `stage` | ubuntu | Fails unless `build` succeeded, checks the five archives, stages `install.sh`, `install.ps1` and `SHA256SUMS`, and on a tag uploads `release-dist` | read |
+| `publish` | ubuntu | Tags only: attests the archives and creates or updates the GitHub release | write |
+
+## Targets
+
+[`.github/release-targets.json`](../.github/release-targets.json) is the one list of targets; both workflows build their matrix from it. A pull request builds the `linux-x86_64` row alone, and all five when [`Scripts/touches-paths.sh`](../Scripts/touches-paths.sh) finds a packaging path among its changes. The paths are in the `targets` step of `ci.yml`: the release workflow, the targets file, the two actions, the installers, the stager, the smoke and Windows test scripts, the lock, the toolchain pin, and any `Cargo.toml` or `build.rs` under `rust/`. A push to `main` and a dispatch build Linux alone. A pull request the script cannot judge (no parent, an empty diff, a git failure, a missing script) builds all five.
 
 ## Filters
 
@@ -35,13 +48,13 @@ A `push` to `main` ignores `Resources/**` and `LICENSE` through `paths-ignore`.
 
 `main`'s branch protection matches required checks by job name only, and requires no up-to-date branch. Renaming a workflow file or its `name:` breaks nothing. Renaming a job does, and so does a required job that reports nowhere.
 
-Required: `fmt`, `clippy` on Ubuntu and Windows, `test` on all three OSes, `contention (windows-latest)`, `repo-checks`, `e2e` and `release`. `release/*` requires the same checks, through its own rule. `deny` is not required on purpose: a new advisory would turn unrelated pull requests red, so it runs on every pull request and weekly instead. `contention` stays required until the test suite review (TAN-978) decides.
+Required: `fmt`, `clippy` on Ubuntu and Windows, `test` on all three OSes, `contention (windows-latest)`, `repo-checks`, `e2e` and `package`. `release/*` has its own rule, which follows the job names of the newest release line: a line cut before `package` existed still reports `release` ([what a person sets up](releasing.md#automatic-patch-releases)). `deny` is not required on purpose: a new advisory would turn unrelated pull requests red, so it runs on every pull request and weekly instead. `contention` stays required until the test suite review (TAN-978) decides.
 
 ## Retries when a job got no runner
 
 GitHub sometimes has no runner free, mostly for macOS. It gives up on a waiting job after about 15 minutes and the run goes red, although nothing in the change is wrong. [`retry-no-runner.yml`](../.github/workflows/retry-no-runner.yml) re-runs such a job by itself, so wait before re-running it by hand. It runs [`Scripts/retry-no-runner.sh`](../Scripts/retry-no-runner.sh), which holds the rules.
 
-- **What**: failed `CI` and `Release` runs from the last 24 hours, for pull requests, pushes to `main` and tags, where a job never got a runner. A job cancelled by a newer push or by a person is not one of those. Weekly and manual runs are not retried.
+- **What**: failed `CI` and `Release` runs from the last 24 hours, for pull requests (on an older release line `Release` runs there too), pushes to `main` and tags, where a job never got a runner. A job cancelled by a newer push or by a person is not one of those. Weekly and manual runs are not retried.
 - **How often**: a sweep every 10 minutes, or later when GitHub delays its schedules. So an attempt costs GitHub's 15 minutes plus the wait for the next sweep.
 - **The cap**: five attempts in all, the first included. After the fifth the run stays red for a person.
 - **A mixed run**: when a job got no runner and another job really failed (an open advisory in `deny`, say), only the job without a runner is re-run, one job per sweep. The real failure is never re-run and stays red.
@@ -56,4 +69,4 @@ Windows runners flaked on the store's concurrent-writer cases: two writers over 
 
 ## Cache
 
-No CI job caches cargo or `rust/target` (TAN-977): the Windows cache was 3.4 GB, cost about 1.5 minutes to restore and about 10 to save, and saved little compile time. `release.yml` still caches.
+No job in either workflow caches cargo or `rust/target` (TAN-977): the Windows cache was 3.4 GB, cost about 1.5 minutes to restore and about 10 to save, and saved little compile time. A tag run could restore only from `main`, where `Release` never runs.

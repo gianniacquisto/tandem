@@ -1,5 +1,5 @@
 # Tests for `tandem update` on Windows (TAN-969), run under Windows PowerShell 5.1
-# in release.yml's Windows build job, after test_install.ps1. That job holds the
+# by the build-archive action's Windows leg, after test_install.ps1. That leg holds the
 # only Windows binary stamped with a release version, and `tandem update` refuses
 # on one built from source, so this is the one place the whole verb runs.
 #
