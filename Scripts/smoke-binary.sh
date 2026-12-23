@@ -4,8 +4,8 @@
 #
 # Usage: Scripts/smoke-binary.sh <tandem-binary> <expected-version>
 #
-# Run by `release.yml`'s macOS and Linux build jobs against the binary that was
-# just packaged, and usable by hand after `cargo build --release -p tandem`:
+# Run by the build-archive action's macOS and Linux legs against the binary that
+# was just packaged, and usable by hand after `cargo build --release -p tandem`:
 #
 #   Scripts/smoke-binary.sh rust/target/release/tandem 0.1.0
 #

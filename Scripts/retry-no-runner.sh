@@ -1,7 +1,8 @@
 #!/bin/sh
 # Re-run the jobs GitHub never gave a runner (TAN-1007). It looks at the failed
 # pull request and push runs of `ci.yml` and `release.yml` from the last 24
-# hours. A run with a real failure never has that failure re-run.
+# hours; `release.yml` runs on a pull request only on a release line whose copy
+# predates TAN-987. A run with a real failure never has that failure re-run.
 #
 # Usage: GITHUB_REPOSITORY=owner/name sh Scripts/retry-no-runner.sh
 # A dry run unless DRY_RUN=false. Needs `gh` (signed in) and `jq`. Exits 1 when

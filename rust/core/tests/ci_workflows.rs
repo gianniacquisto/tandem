@@ -379,71 +379,127 @@ fn repo_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
-/// The release pipeline CUT-16 delivers, as one matrix job (CUT-32): one
-/// archive per platform, a smoke test that extracts that archive and runs the
-/// binary inside it, and one aggregator that keeps the required check name
-/// `release`. Adding a target is one matrix row, so the job is defined once.
+/// A workflow or action file, with LF line endings (a Windows checkout may
+/// carry CRLF).
+fn repo_text(path: &str) -> String {
+    std::fs::read_to_string(repo_root().join(path))
+        .unwrap_or_else(|error| panic!("{path} reads: {error}"))
+        .replace("\r\n", "\n")
+}
+
+/// The job named `name` in one workflow: its text from `  name:` to the next job.
+fn job_of(file: &str, name: &str) -> String {
+    let text = repo_text(&format!(".github/workflows/{file}"));
+    let (_, rest) = text
+        .split_once(&format!("\n  {name}:\n"))
+        .unwrap_or_else(|| panic!("{file} defines the `{name}` job"));
+    let mut job = String::new();
+    for line in rest.lines() {
+        let next_job =
+            line.starts_with("  ") && !line.starts_with("   ") && line.trim_end().ends_with(':');
+        if next_job {
+            break;
+        }
+        job.push_str(line);
+        job.push('\n');
+    }
+    job
+}
+
+const BUILD_ARCHIVE: &str = ".github/actions/build-archive/action.yml";
+const TARGETS_FILE: &str = ".github/release-targets.json";
+
+/// The rows of the targets file: (os, target, ext, artifact, triple).
+fn targets() -> Vec<[String; 5]> {
+    let rows: serde_json::Value =
+        serde_json::from_str(&repo_text(TARGETS_FILE)).expect("the targets file is JSON");
+    rows.as_array()
+        .expect("the targets file is a list")
+        .iter()
+        .map(|row| {
+            ["os", "target", "ext", "artifact", "triple"].map(|key| {
+                row[key]
+                    .as_str()
+                    .expect("every field is a string")
+                    .to_string()
+            })
+        })
+        .collect()
+}
+
+/// The release pipeline CUT-16 delivers: one archive per platform from one
+/// matrix job, whose rows are the targets file's and whose steps are the
+/// build-archive action's. Adding a target is one row in that file.
 #[test]
 fn the_release_workflow_builds_five_platform_archives() {
-    // A Windows checkout may carry CRLF line endings.
-    let text = std::fs::read_to_string(workflows().join("release.yml"))
-        .expect("release.yml reads")
-        .replace("\r\n", "\n");
-    assert_eq!(
-        text.matches("\n  build:\n").count(),
-        1,
-        "release.yml defines one `build` job"
-    );
-    for retired in ["build-macos:", "build-linux:", "build-windows:"] {
-        assert!(
-            !text.contains(retired),
-            "release.yml still copies `{retired}`"
-        );
+    let rows = targets();
+    let expected = [
+        ["macos-latest", "darwin-arm64", "tar.gz", "macos", ""],
+        [
+            "macos-latest",
+            "darwin-x86_64",
+            "tar.gz",
+            "macos-x86_64",
+            "x86_64-apple-darwin",
+        ],
+        [
+            "ubuntu-latest",
+            "linux-x86_64",
+            "tar.gz",
+            "linux",
+            "x86_64-unknown-linux-musl",
+        ],
+        [
+            "ubuntu-24.04-arm",
+            "linux-arm64",
+            "tar.gz",
+            "linux-arm64",
+            "aarch64-unknown-linux-musl",
+        ],
+        ["windows-latest", "windows-x86_64", "zip", "windows", ""],
+    ];
+    assert_eq!(rows, expected.map(|row| row.map(String::from)));
+
+    let text = repo_text(".github/workflows/release.yml");
+    assert_eq!(text.matches("\n  build:\n").count(), 1, "one `build` job");
+    let build = job_of("release.yml", "build");
+    assert!(build.contains("include: ${{ fromJSON(needs.targets.outputs.targets) }}"));
+    assert!(build.contains("uses: ./.github/actions/build-archive"));
+    assert!(job_of("release.yml", "targets").contains(TARGETS_FILE));
+    for file in ["ci.yml", "release.yml"] {
+        let workflow = repo_text(&format!(".github/workflows/{file}"));
+        for row in &rows {
+            assert!(
+                !workflow.contains(&format!("target: {}", row[1])),
+                "{file} restates the row of {}",
+                row[1]
+            );
+        }
     }
+
+    let stage = job_of("release.yml", "stage");
     assert!(
-        text.contains("needs: [changes, build]"),
-        "the `release` aggregator waits for the build matrix"
+        stage.contains("needs: [targets, build]"),
+        "`stage` waits for the builds"
     );
-    for row in [
-        "target: darwin-arm64",
-        "target: darwin-x86_64",
-        "target: linux-x86_64",
-        "target: linux-arm64",
-        "target: windows-x86_64",
-    ] {
-        assert!(text.contains(row), "the build matrix has the row `{row}`");
+    assert!(stage.contains("Scripts/stage-release-assets.sh"));
+    assert!(repo_text(BUILD_ARCHIVE).contains("cargo build --release -p tandem"));
+
+    // `publish` names its assets itself, so they are held to the file here.
+    let publish = job_of("release.yml", "publish");
+    for [_, target, ext, ..] in &rows {
+        let archive = format!("tandem-$version-{target}.{ext}");
+        assert!(publish.contains(&archive), "publish uploads `{archive}`");
     }
-    assert_eq!(
-        text.matches("target: ").count(),
-        5,
-        "the build matrix has exactly five rows"
-    );
-    for archive in [
-        "tandem-$version-darwin-arm64.tar.gz",
-        "tandem-$version-darwin-x86_64.tar.gz",
-        "tandem-$version-linux-x86_64.tar.gz",
-        "tandem-$version-linux-arm64.tar.gz",
-        "tandem-$version-windows-x86_64.zip",
-    ] {
-        assert!(text.contains(archive), "release.yml verifies `{archive}`");
-    }
-    assert!(
-        text.contains("Scripts/stage-release-assets.sh"),
-        "release.yml stages install.sh and SHA256SUMS with the stager"
-    );
-    assert!(
-        text.contains("cargo build --release -p tandem"),
-        "release.yml builds the one binary with cargo"
-    );
 }
 
 /// The gate's finding on #433: the smoke steps ran the build tree, so a broken
-/// tar or zip was caught only after a user downloaded it. The build job must
+/// tar or zip was caught only after a user downloaded it. The action must
 /// extract the archive it just wrote and smoke the binary that archive carries:
 /// the unix step in place, the Windows step through `Scripts/smoke-binary.ps1`.
 #[test]
 fn every_smoke_step_extracts_its_archive_and_runs_the_extracted_binary() {
-    let text = std::fs::read_to_string(workflows().join("release.yml")).expect("release.yml reads");
+    let text = repo_text(BUILD_ARCHIVE);
     let mut smoke_steps = 0;
     for (name, body) in steps(&text) {
         if !name.contains("Smoke:") {
@@ -466,7 +522,7 @@ fn every_smoke_step_extracts_its_archive_and_runs_the_extracted_binary() {
             "`{name}` does not extract the archive before it smokes it"
         );
         assert!(
-            body.contains("dist/tandem-$version-${{ matrix.target }}."),
+            body.contains("dist/tandem-$version-${{ inputs.target }}."),
             "`{name}` does not read the archive the job packaged into dist"
         );
         assert!(
@@ -476,10 +532,9 @@ fn every_smoke_step_extracts_its_archive_and_runs_the_extracted_binary() {
     }
     assert_eq!(
         smoke_steps, 2,
-        "release.yml smokes each archive kind ({smoke_steps} smoke steps read)"
+        "the action smokes each archive kind ({smoke_steps} smoke steps read)"
     );
-    let script = std::fs::read_to_string(repo_root().join("Scripts/smoke-binary.ps1"))
-        .expect("Scripts/smoke-binary.ps1 reads");
+    let script = repo_text("Scripts/smoke-binary.ps1");
     assert!(
         script.contains("Expand-Archive"),
         "the Windows smoke extracts the zip"
@@ -488,6 +543,311 @@ fn every_smoke_step_extracts_its_archive_and_runs_the_extracted_binary() {
         !script.contains("target\\release"),
         "the Windows smoke runs the extracted exe"
     );
+}
+
+/// The installer suites run where the archive they test is built: PowerShell
+/// against the zip, and the shell suite on the arm64 Mac, whose BSD userland
+/// no other job runs it on (TAN-987). Every step of the action names a shell.
+#[test]
+fn the_build_archive_action_runs_the_installer_suites() {
+    let text = repo_text(BUILD_ARCHIVE);
+    let steps = steps(&text);
+    let body = |script: &str| {
+        &steps
+            .iter()
+            .find(|(_, body)| body.contains(script))
+            .unwrap_or_else(|| panic!("the action runs {script}"))
+            .1
+    };
+    for script in ["Scripts/test_install.ps1", "Scripts/test_update.ps1"] {
+        assert!(body(script).contains("if: inputs.ext == 'zip'"), "{script}");
+        assert!(body(script).contains("shell: powershell\n"), "{script}");
+    }
+    assert!(body("bash Scripts/test_install.sh").contains("if: inputs.target == 'darwin-arm64'"));
+    for (name, body) in &steps {
+        assert!(body.contains("shell: "), "`{name}` names no shell");
+    }
+}
+
+#[test]
+fn release_runs_on_tags_and_dispatch_only() {
+    let text = repo_text(".github/workflows/release.yml");
+    assert!(
+        text.contains("\non:\n  push:\n    tags: [\"v*\"]\n  workflow_dispatch:\n\n"),
+        "the triggers are a v* tag and a dispatch"
+    );
+    assert!(!text.contains("pull_request"), "no pull request trigger");
+    assert!(!text.contains("\n  changes:\n"), "no `changes` job");
+    assert!(
+        job_of("release.yml", "publish")
+            .contains("\n    if: startsWith(github.ref, 'refs/tags/v')\n"),
+        "publish runs on a v* tag alone, so never on a dispatch of a branch"
+    );
+    let code: String = text
+        .lines()
+        .filter(|line| !line.trim_start().starts_with('#'))
+        .collect();
+    assert_eq!(code.matches(": write").count(), 3, "only publish writes");
+    assert_eq!(
+        job_of("release.yml", "publish").matches(": write").count(),
+        3
+    );
+}
+
+/// `package` is the check `main` requires: a skipped job reports success to
+/// branch protection, so it runs after a failed or skipped build and fails.
+#[test]
+fn ci_package_is_the_required_aggregator() {
+    let build = ci_job("build");
+    assert!(build.contains("name: build (${{ matrix.target }})"));
+    assert!(build.contains("include: ${{ fromJSON(needs.changes.outputs.targets) }}"));
+    assert!(build.contains("uses: ./.github/actions/build-archive"));
+    assert!(build.contains("version: \"0.0.0\""));
+
+    let job = ci_job("package");
+    assert!(job.contains("name: package\n"));
+    assert!(job.contains("needs: [changes, build]"));
+    // The weekly run is `deny` alone: `build` is skipped there, so is this.
+    assert!(job.contains("if: ${{ !cancelled() && github.event_name != 'schedule' }}"));
+    assert!(job.contains("BUILD_RESULT: ${{ needs.build.result }}"));
+    assert!(job.contains("Verify: the builds are green"));
+    assert!(job.contains("contents: read"));
+    assert!(!job.contains(": write"));
+    assert!(job.contains("Scripts/stage-release-assets.sh 0.0.0 dist"));
+    assert!(job.contains("-c SHA256SUMS"));
+    assert!(job.contains("DEFAULT_VERSION=\\\"0.0.0\\\""));
+}
+
+/// The `run: |` block of the step named `name` in a job, unindented.
+#[cfg(not(windows))]
+fn run_block(job: &str, name: &str) -> String {
+    let body = steps(job)
+        .into_iter()
+        .find(|(step, _)| *step == name)
+        .unwrap_or_else(|| panic!("the job has the step `{name}`"))
+        .1;
+    let (_, block) = body.split_once("run: |\n").expect("a `run: |` block");
+    let indent = block.len() - block.trim_start_matches(' ').len();
+    block
+        .lines()
+        .take_while(|line| {
+            line.is_empty() || line.len() - line.trim_start_matches(' ').len() >= indent
+        })
+        .map(|line| format!("{}\n", line.get(indent..).unwrap_or("")))
+        .collect()
+}
+
+/// `package` fails on a build that did not succeed, and on a listed archive
+/// that did not arrive.
+#[cfg(not(windows))]
+#[test]
+fn package_fails_on_a_red_or_skipped_build_and_on_a_missing_archive() {
+    let job = ci_job("package");
+    let green = run_block(&job, "Verify: the builds are green");
+    for (result, passes) in [
+        ("success", true),
+        ("failure", false),
+        ("skipped", false),
+        ("cancelled", false),
+    ] {
+        let status = std::process::Command::new("bash")
+            .args(["-eo", "pipefail", "-c", &green])
+            .env("BUILD_RESULT", result)
+            .status()
+            .expect("bash runs");
+        assert_eq!(status.success(), passes, "build: {result}");
+    }
+
+    let present = run_block(&job, "Verify: every listed archive is present");
+    let dir = scratch("tandem-package-archives");
+    std::fs::create_dir_all(dir.join("dist")).unwrap();
+    let list = serde_json::to_string(
+        &serde_json::from_str::<serde_json::Value>(&repo_text(TARGETS_FILE)).unwrap(),
+    )
+    .unwrap();
+    let passes = || {
+        std::process::Command::new("bash")
+            .args(["-eo", "pipefail", "-c", &present])
+            .env("TARGETS", &list)
+            .current_dir(&dir)
+            .status()
+            .expect("bash runs")
+            .success()
+    };
+    for [_, target, ext, ..] in targets() {
+        assert!(!passes(), "{target} is missing");
+        std::fs::write(dir.join(format!("dist/tandem-0.0.0-{target}.{ext}")), "x").unwrap();
+    }
+    assert!(passes(), "all five arrived");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// An empty scratch directory.
+#[cfg(not(windows))]
+fn scratch(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+/// A commit in `dir` that writes `path`.
+#[cfg(not(windows))]
+fn commit(dir: &Path, path: &str) {
+    let file = dir.join(path);
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(&file, format!("{path}\n")).unwrap();
+    git(dir, &["add", "-A"]);
+    git(dir, &["commit", "-qm", path]);
+}
+
+#[cfg(not(windows))]
+fn git(dir: &Path, args: &[&str]) {
+    let out = std::process::Command::new("git")
+        .args([
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@t",
+            "-c",
+            "commit.gpgsign=false",
+        ])
+        .args(args)
+        .current_dir(dir)
+        .output()
+        .expect("git runs");
+    assert!(
+        out.status.success(),
+        "git {args:?}: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+/// The `changes` job's `targets` step, run in `dir` for an event: the target
+/// names it puts out.
+#[cfg(not(windows))]
+fn targets_step(dir: &Path, event: &str) -> Vec<String> {
+    let script = run_block(&ci_job("changes"), "Which targets does the change build?");
+    let output = dir.join(".git/github-output");
+    let _ = std::fs::remove_file(&output);
+    let status = std::process::Command::new("bash")
+        .args(["-eo", "pipefail", "-c", &script])
+        .env("GITHUB_EVENT_NAME", event)
+        .env("GITHUB_OUTPUT", &output)
+        .current_dir(dir)
+        .status()
+        .expect("bash runs");
+    assert!(status.success(), "the step runs");
+    let text = std::fs::read_to_string(&output).expect("the step writes an output");
+    let line = text
+        .lines()
+        .find_map(|line| line.strip_prefix("targets="))
+        .expect("`targets` is put out on one line");
+    let rows: serde_json::Value = serde_json::from_str(line).expect("`targets` is JSON");
+    rows.as_array()
+        .unwrap()
+        .iter()
+        .map(|row| row["target"].as_str().unwrap().to_string())
+        .collect()
+}
+
+/// TAN-987: a pull request builds all five archives only when it touches what
+/// packaging reads, and any doubt builds all five.
+#[cfg(not(windows))]
+#[test]
+fn the_touches_paths_filter_builds_five_for_packaging_and_one_otherwise() {
+    let dir = scratch("tandem-touches-paths");
+    git(&dir, &["init", "-q"]);
+    for file in ["Scripts/touches-paths.sh", TARGETS_FILE] {
+        let to = dir.join(file);
+        std::fs::create_dir_all(to.parent().unwrap()).unwrap();
+        std::fs::copy(repo_root().join(file), to).unwrap();
+    }
+    git(&dir, &["add", "-A"]);
+    git(&dir, &["commit", "-qm", "seed"]);
+    let all: Vec<String> = targets().into_iter().map(|row| row[1].clone()).collect();
+    let linux = vec!["linux-x86_64".to_string()];
+
+    assert_eq!(targets_step(&dir, "pull_request"), all, "no parent");
+    for path in [
+        "rust/core/src/lib.rs",
+        "docs/ci.md",
+        ".github/workflows/ci.yml",
+        "Cargo.toml",
+    ] {
+        commit(&dir, path);
+        assert_eq!(targets_step(&dir, "pull_request"), linux, "{path}");
+    }
+    for path in [
+        ".github/workflows/release.yml",
+        ".github/release-targets.json.d",
+        ".github/actions/build-archive/action.yml",
+        ".github/actions/rust-setup/action.yml",
+        "Scripts/install.sh",
+        "Scripts/install.ps1",
+        "Scripts/stage-release-assets.sh",
+        "Scripts/smoke-binary.sh",
+        "Scripts/smoke-binary.ps1",
+        "Scripts/test_install.ps1",
+        "Scripts/test_update.ps1",
+        "rust/Cargo.lock",
+        "rust/rust-toolchain.toml",
+        "rust/Cargo.toml",
+        "rust/core/Cargo.toml",
+        "rust/core/build.rs",
+    ] {
+        commit(&dir, path);
+        let want = if path.ends_with(".d") { &linux } else { &all };
+        assert_eq!(&targets_step(&dir, "pull_request"), want, "{path}");
+    }
+    assert_eq!(targets_step(&dir, "push"), linux, "outside a pull request");
+    assert_eq!(targets_step(&dir, "workflow_dispatch"), linux);
+
+    // A rename away from a packaging path still counts.
+    git(&dir, &["mv", "Scripts/install.sh", "Scripts/setup.sh"]);
+    git(&dir, &["commit", "-qm", "rename"]);
+    assert_eq!(
+        targets_step(&dir, "pull_request"),
+        all,
+        "a renamed installer"
+    );
+    git(&dir, &["commit", "-qm", "empty", "--allow-empty"]);
+    assert_eq!(targets_step(&dir, "pull_request"), all, "an empty diff");
+
+    // No script, no answer: all five.
+    commit(&dir, "docs/a.md");
+    std::fs::remove_file(dir.join("Scripts/touches-paths.sh")).unwrap();
+    assert_eq!(targets_step(&dir, "pull_request"), all, "a missing script");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A tag run restores a cache only from `main`, where Release never runs, and
+/// the CI cache cost more than it saved (TAN-977, TAN-987).
+#[test]
+fn no_workflow_or_action_caches_cargo() {
+    let mut pending = vec![repo_root().join(".github")];
+    let mut read = 0;
+    while let Some(dir) = pending.pop() {
+        for entry in std::fs::read_dir(dir).expect("the folder reads") {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                pending.push(path);
+                continue;
+            }
+            if !matches!(
+                path.extension().and_then(|e| e.to_str()),
+                Some("yml" | "yaml")
+            ) {
+                continue;
+            }
+            let text = std::fs::read_to_string(&path).expect("the file reads");
+            for banned in ["actions/cache", "cache-hit", "cache: \"false\""] {
+                assert!(!text.contains(banned), "{}: `{banned}`", path.display());
+            }
+            read += 1;
+        }
+    }
+    assert!(read >= 8, "the sweep read {read} files");
 }
 
 /// A filter must never let a change to a workflow, an action, `install.sh` or
@@ -588,20 +948,17 @@ fn the_changed_paths_filter_runs_the_gates_for_code_and_skips_docs() {
 /// answer is exactly `false`.
 #[test]
 fn an_empty_changes_output_still_runs_the_gates() {
-    for name in ["ci.yml", "release.yml"] {
-        let text = std::fs::read_to_string(workflows().join(name)).expect("workflow reads");
-        for output in ["code", "platform"] {
-            assert!(
-                !text.contains(&format!("outputs.{output} == 'true'")),
-                "{name}: a gate guarded on `== 'true'` is skipped when the script prints nothing"
-            );
-        }
+    let ci = std::fs::read_to_string(workflows().join("ci.yml")).expect("ci.yml reads");
+    for output in ["code", "platform"] {
         assert!(
-            text.contains("outputs.code != 'false'") || text.contains("env.GATES != 'false'"),
-            "{name}: the gates are guarded on `!= 'false'`"
+            !ci.contains(&format!("outputs.{output} == 'true'")),
+            "a gate guarded on `== 'true'` is skipped when the script prints nothing"
         );
     }
-    let ci = std::fs::read_to_string(workflows().join("ci.yml")).expect("ci.yml reads");
+    assert!(
+        ci.contains("outputs.code != 'false'") && ci.contains("env.GATES != 'false'"),
+        "the gates are guarded on `!= 'false'`"
+    );
     assert!(
         !ci.contains("env.GATES == 'true'"),
         "no gate demands `true` of the combined answer"
@@ -777,6 +1134,14 @@ fn every_action_is_pinned_to_a_commit_sha() {
         }
     }
     assert!(files.len() >= 4, "the sweep found only {files:?}");
+    assert!(
+        files.contains(
+            &repo_root()
+                .join(".github/actions")
+                .join("build-archive")
+                .join("action.yml")
+        )
+    );
     for path in files {
         let file = path.file_name().unwrap().to_string_lossy().into_owned();
         let text = std::fs::read_to_string(&path).expect("workflow reads");
@@ -1006,20 +1371,16 @@ fn the_patch_backport_opens_a_pr_into_the_release_line() {
         !text.contains("uses: ./.github/workflows/"),
         "main's gates never run on a release branch's tree (TAN-1001)"
     );
-    // The PR's checks come from triggers that name no base branch.
-    for name in ["ci.yml", "release.yml"] {
-        let gates = std::fs::read_to_string(workflows().join(name))
-            .expect("the workflow reads")
-            .replace("\r\n", "\n");
-        let after = gates
-            .split("\n  pull_request:\n")
-            .nth(1)
-            .unwrap_or_else(|| panic!("{name} runs on pull requests"));
-        assert!(
-            !after.starts_with("    "),
-            "{name} runs on a PR into any branch"
-        );
-    }
+    // The PR's checks come from a trigger that names no base branch.
+    let gates = repo_text(".github/workflows/ci.yml");
+    let after = gates
+        .split("\n  pull_request:\n")
+        .nth(1)
+        .expect("ci.yml runs on pull requests");
+    assert!(
+        !after.starts_with("    "),
+        "ci.yml runs on a PR into any branch"
+    );
 }
 
 /// TAN-1001: the tag job runs from `main` on a schedule. A release branch's

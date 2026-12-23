@@ -9,8 +9,9 @@ name: pin-plugin
 # once the required checks pass.
 #
 # `release: published` would start nothing, because the release is published
-# with GITHUB_TOKEN. This is a separate file from release.yml, which runs PR
-# code, so the App secret never meets a pull request run. The push and the PR
+# with GITHUB_TOKEN. This is a separate file from release.yml, whose older copy
+# on a release branch runs PR code, so the App secret never meets a pull request
+# run. The push and the PR
 # use the GitHub App token, not GITHUB_TOKEN: a PR opened with GITHUB_TOKEN
 # gets no required checks.
 #
