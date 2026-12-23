@@ -3,13 +3,19 @@ name: retry-no-runner
 # Re-run the jobs GitHub never gave a runner (TAN-1007). The rules live in
 # Scripts/retry-no-runner.sh; docs/ci.md says what is retried.
 #
-# A schedule, not `workflow_run`: a retry would otherwise start only from the
-# end of the one before it. `actions: write` is the re-run call. Nothing from
-# the run it retries is checked out, downloaded or run.
+# Two triggers. A CI or Release run that finishes red starts a sweep, because
+# GitHub fires this schedule hours late or not at all (TAN-1010). The schedule
+# is the backup for a run that no finished run picks up. `actions: write` is the
+# re-run call, and a `workflow_run` start holds it after a fork's run too, so
+# only that run's conclusion is read and nothing from it is checked out,
+# downloaded or run.
 
 on:
   schedule:
     - cron: "7-59/10 * * * *"
+  workflow_run:
+    workflows: [CI, Release]
+    types: [completed]
   workflow_dispatch:
     inputs:
       dry_run:
@@ -20,13 +26,14 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: retry-no-runner
-  cancel-in-progress: false
-
 jobs:
   retry:
     name: retry
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'failure'
+    # On the job, so a run that skips it cannot replace a waiting sweep.
+    concurrency:
+      group: retry-no-runner
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -44,6 +51,7 @@ jobs:
       - name: Re-run the jobs that got no runner
         env:
           GH_TOKEN: ${{ github.token }}
-          # A scheduled run acts; a manual one is a dry run unless unticked.
+          # A scheduled or `workflow_run` start acts; a manual one is a dry run
+          # unless unticked.
           DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
         run: sh Scripts/retry-no-runner.sh

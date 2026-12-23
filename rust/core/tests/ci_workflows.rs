@@ -790,6 +790,7 @@ fn the_touches_paths_filter_builds_five_for_packaging_and_one_otherwise() {
         "Scripts/smoke-binary.ps1",
         "Scripts/test_install.ps1",
         "Scripts/test_update.ps1",
+        "Scripts/test_install.sh",
         "rust/Cargo.lock",
         "rust/rust-toolchain.toml",
         "rust/Cargo.toml",
@@ -1556,8 +1557,9 @@ fn the_pin_plugin_runs_after_a_successful_tag_release_with_the_app_token() {
 }
 
 /// TAN-1007: the retry workflow holds `actions: write`, so it is pinned down:
-/// its permissions and no more, no secret, no trigger that hands it a run, and
-/// no code but `main`'s.
+/// its permissions and no more, no secret, no code but `main`'s. A finished CI
+/// or Release run starts it (TAN-1010), and that run's conclusion is all it may
+/// read of the event: a fork chooses the rest.
 #[test]
 fn the_retry_workflow_holds_only_what_a_rerun_needs() {
     let text = std::fs::read_to_string(workflows().join("retry-no-runner.yml"))
@@ -1581,22 +1583,50 @@ fn the_retry_workflow_holds_only_what_a_rerun_needs() {
     );
     assert_eq!(code.matches("permissions:").count(), 2);
     assert_eq!(code.matches(": write").count(), 1);
-    for banned in [
-        "secrets.",
-        "workflow_run",
-        "pull_request",
-        "download-artifact",
-    ] {
+    for banned in ["secrets.", "pull_request", "download-artifact"] {
         // `pull-requests: read` is a permission; `pull_request` is a trigger.
         assert!(
             !code.contains(banned),
             "retry-no-runner.yml uses `{banned}`"
         );
     }
+    assert!(
+        code.contains(
+            "\n  workflow_run:\n    workflows: [CI, Release]\n    types: [completed]\n  \
+             workflow_dispatch:\n"
+        ),
+        "a finished CI or Release run starts a sweep"
+    );
+    assert!(
+        code.contains("\n  schedule:\n"),
+        "the schedule stays as a backup"
+    );
+    assert!(
+        code.contains(
+            "\n    if: github.event_name != 'workflow_run' || \
+             github.event.workflow_run.conclusion == 'failure'\n"
+        ),
+        "a finished run starts the job only when it failed"
+    );
+    // A workflow-level group would let a run that skips the job replace a
+    // waiting sweep.
+    assert!(
+        code.contains(
+            "\n    concurrency:\n      group: retry-no-runner\n      \
+             cancel-in-progress: false\n"
+        ),
+        "only a sweep takes the group"
+    );
+    assert_eq!(code.matches("concurrency:").count(), 1);
+    let rest = code.replace("github.event.workflow_run.conclusion", "");
+    let rest = rest.replace("github.event_name", "");
+    assert!(
+        !rest.contains("github.event") && !rest.contains("toJSON("),
+        "nothing of the event is read but the conclusion"
+    );
     assert_eq!(code.matches("uses:").count(), 1, "one action, the checkout");
     assert!(code.contains("uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"));
     assert!(code.contains("ref: main\n"), "it checks out `main` alone");
     assert!(code.contains("persist-credentials: false"));
-    assert!(code.contains("cancel-in-progress: false"));
     assert!(code.contains("run: sh Scripts/retry-no-runner.sh\n"));
 }
