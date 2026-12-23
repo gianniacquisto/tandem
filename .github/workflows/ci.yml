@@ -69,7 +69,7 @@ jobs:
             .github/actions/build-archive/ .github/actions/rust-setup/ \
             Scripts/install.sh Scripts/install.ps1 Scripts/stage-release-assets.sh \
             Scripts/smoke-binary.sh Scripts/smoke-binary.ps1 \
-            Scripts/test_install.ps1 Scripts/test_update.ps1 \
+            Scripts/test_install.ps1 Scripts/test_update.ps1 Scripts/test_install.sh \
             rust/Cargo.lock rust/rust-toolchain.toml 'rust/*Cargo.toml' 'rust/*build.rs') || packaging=true
           rows=.github/release-targets.json
           if [ "$packaging" = false ]; then
