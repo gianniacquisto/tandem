@@ -1,4 +1,4 @@
-# The Windows archive smoke (CUT-16, moved out of release.yml by CUT-32): extract
+# The Windows archive smoke (CUT-16), run by the build-archive action: extract
 # the zip the job packaged and run the executable it carries, so a member-name
 # or layout change fails the build. The PowerShell twin of smoke-binary.sh.
 #

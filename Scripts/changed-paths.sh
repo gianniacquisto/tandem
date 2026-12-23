@@ -4,8 +4,7 @@
 # Usage: Scripts/changed-paths.sh <skippable-prefix-or-file>...
 #
 # Prints `true` or `false`. Outside a pull request it prints `true`: pushes are
-# already filtered by `on.push.paths` and a tag or a dispatch always runs
-# everything. On a pull request the checkout is the merge commit, so
+# already filtered by `on.push.paths` and a dispatch always runs everything. On a pull request the checkout is the merge commit, so
 # `HEAD^1..HEAD` is exactly the change the PR brings. The arguments are an
 # allowlist of what may skip the gates (a directory prefix ending in `/`, or an
 # exact file): the answer is `false` only when every changed file is on it, so a
