@@ -363,7 +363,7 @@ jobs:
     name: e2e
     needs: changes
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - name: Check out the source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -393,7 +393,18 @@ jobs:
         working-directory: ${{ github.workspace }}/e2e
         run: |
           npm ci
-          npx playwright install --with-deps chromium firefox webkit
+          # Under a minute as a rule, but Azure's Ubuntu mirror can slow to a
+          # crawl. A new try keeps what was downloaded and drops that mirror; the
+          # apt-get a timeout leaves behind would hold the lock, so it goes first.
+          for try in 1 2 3; do
+            timeout -k 10 180 npx playwright install --with-deps chromium firefox webkit && exit 0
+            echo "::warning::the browser install failed or timed out (try $try of 3)"
+            sudo pkill -x apt-get || true
+            while pgrep -x 'apt-get|dpkg' > /dev/null; do sleep 1; done
+            sudo dpkg --configure -a
+            sudo sed -i '/azure/d' /etc/apt/apt-mirrors.txt || true
+          done
+          exit 1
 
       - name: "Gate: Playwright browser suite (Chromium, Firefox, WebKit)"
         if: needs.changes.outputs.e2e != 'false'

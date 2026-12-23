@@ -42,13 +42,42 @@ or at http://localhost on the machine that runs it.";
 /// that silently lands on itself.
 const SIGNED_IN_FLAG: &str = "signed-in";
 
+#[cfg(test)]
+thread_local! {
+    static LAST_BUILT: std::cell::RefCell<Option<LoginThrottle>> =
+        const { std::cell::RefCell::new(None) };
+}
+
 /// The shared wait list for wrong tokens.
 #[derive(Debug, Clone)]
 pub(super) struct LoginThrottle(Arc<Semaphore>);
 
 impl LoginThrottle {
     pub(super) fn new() -> Self {
-        Self(Arc::new(Semaphore::new(WRONG_TOKENS_AT_ONCE)))
+        let throttle = Self(Arc::new(Semaphore::new(WRONG_TOKENS_AT_ONCE)));
+        #[cfg(test)]
+        LAST_BUILT.set(Some(throttle.clone()));
+        throttle
+    }
+
+    /// Test-facing: the throttle of the router this thread built last.
+    #[cfg(test)]
+    pub(super) fn last_built() -> Self {
+        LAST_BUILT
+            .with_borrow(Clone::clone)
+            .expect("this thread built a router")
+    }
+
+    /// Test-facing: take every waiting place. Until the permit drops, any
+    /// wrong credential is turned away at once, so a request answered
+    /// otherwise never reached [`LoginThrottle::wrong_attempt`], however slow
+    /// the machine is.
+    #[cfg(test)]
+    pub(super) fn fill(&self) -> tokio::sync::OwnedSemaphorePermit {
+        self.0
+            .clone()
+            .try_acquire_many_owned(WRONG_TOKENS_AT_ONCE as u32)
+            .expect("no wrong credential is waiting")
     }
 
     /// A wrong credential waits its turn: `true` once it has waited, `false`

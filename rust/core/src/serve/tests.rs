@@ -7009,10 +7009,18 @@ async fn a_token_or_key_below_the_length_or_without_the_prefix_is_refused_before
     let store = sandbox.store();
     let team = team(&store);
     let app = remote_app(store, TOKEN);
+    let throttle = login::LoginThrottle::last_built();
+    let body = "A".repeat(43);
+    // With every waiting place taken, a bearer that is looked up and not found
+    // answers `429`: a malformed one answered `401` was refused before that.
+    let full = throttle.fill();
+    let unknown = format!("tdm_{body}");
+    let (status, _, _) = send(&app, bearer_mcp(&unknown, None, MCP_BODY)).await;
+    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
+
     let captured = Captured::default();
     let _guard = captured.install();
 
-    let body = "A".repeat(43);
     let malformed = [
         format!("tdm_{}", "A".repeat(42)),
         format!("tdm_{}", "A".repeat(44)),
@@ -7023,14 +7031,14 @@ async fn a_token_or_key_below_the_length_or_without_the_prefix_is_refused_before
         "tdm_".to_string(),
     ];
     for presented in &malformed {
-        let started = Instant::now();
         let (status, _, _) = send(&app, bearer_mcp(presented, None, MCP_BODY)).await;
-        assert_eq!(status, StatusCode::UNAUTHORIZED, "{presented}");
-        assert!(
-            started.elapsed() < Duration::from_millis(400),
+        assert_eq!(
+            status,
+            StatusCode::UNAUTHORIZED,
             "{presented} is refused at once, not after a lookup's wait"
         );
     }
+    drop(full);
     let (status, _, _) = send(
         &app,
         remote_form(
@@ -7350,6 +7358,7 @@ async fn failed_member_credentials_are_throttled_like_login_and_a_right_one_is_n
     let store = sandbox.store();
     let team = team(&store);
     let app = remote_app(store, TOKEN);
+    let throttle = login::LoginThrottle::last_built();
 
     let wrong = |n: usize| {
         let app = app.clone();
@@ -7358,20 +7367,17 @@ async fn failed_member_credentials_are_throttled_like_login_and_a_right_one_is_n
             send(&app, bearer_mcp(&presented, None, MCP_BODY)).await.0
         }
     };
-    let flood: Vec<_> = (0..12).map(|n| tokio::spawn(wrong(n))).collect();
-    tokio::task::yield_now().await;
-    let started = Instant::now();
+    // With every waiting place taken, whatever goes to the throttle answers
+    // `429`: a right token answered `200` was never delayed by it.
+    let full = throttle.fill();
+    assert_eq!(wrong(12).await, StatusCode::TOO_MANY_REQUESTS);
     let (status, _, _) = send(&app, bearer_mcp(&team.alice_token, None, MCP_BODY)).await;
-    assert_eq!(status, StatusCode::OK, "a right token still passes");
-    assert!(
-        started.elapsed() < Duration::from_millis(400),
-        "a right token is never delayed"
-    );
-    let owner_started = Instant::now();
+    assert_eq!(status, StatusCode::OK, "a right token is never delayed");
     let (status, _, _) = send(&app, bearer_get("/board", TOKEN)).await;
-    assert_eq!(status, StatusCode::OK);
-    assert!(owner_started.elapsed() < Duration::from_millis(400));
+    assert_eq!(status, StatusCode::OK, "nor is the owner's");
+    drop(full);
 
+    let flood: Vec<_> = (0..12).map(|n| tokio::spawn(wrong(n))).collect();
     let mut statuses = Vec::new();
     for task in flood {
         statuses.push(task.await.expect("joins"));
