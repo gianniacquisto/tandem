@@ -113,18 +113,58 @@ fn repo_checks_runs_the_repo_scripts_on_ubuntu() {
 }
 
 #[test]
-fn the_test_job_runs_only_cargo_test() {
+fn the_test_job_runs_cargo_test_everywhere_and_clippy_on_macos() {
     let job = ci_job("test");
     let gates: Vec<_> = steps(&job)
         .into_iter()
         .filter(|(name, _)| name.starts_with("Gate:"))
         .collect();
-    assert_eq!(gates.len(), 1, "the test job has one gate step");
+    assert_eq!(gates.len(), 2, "the test job has two gate steps");
     assert!(gates[0].1.contains("run: cargo test"));
+    assert!(
+        gates[0].1.contains("if: env.GATES != 'false'\n"),
+        "cargo test runs on every OS"
+    );
+    assert!(
+        gates[1]
+            .1
+            .contains("run: cargo clippy --all-targets -- -D warnings")
+    );
+    assert!(
+        gates[1].1.contains(
+            "if: ${{ !cancelled() && matrix.os == 'macos-latest' && env.GATES != 'false' && steps.setup.outcome == 'success' }}"
+        ),
+        "clippy runs on macOS only, after failed tests too, but not after a failed setup"
+    );
     assert!(
         !job.contains("fetch-depth"),
         "only repo-checks needs a deeper checkout"
     );
+}
+
+/// The `os:` matrix line of a `ci.yml` job.
+fn os_matrix(name: &str) -> String {
+    ci_job(name)
+        .lines()
+        .find(|line| line.trim_start().starts_with("os: ["))
+        .unwrap_or_else(|| panic!("{name} has an `os` matrix"))
+        .to_string()
+}
+
+/// macOS clippy lives in the `test` job (TAN-1009): neither lost nor run twice.
+#[test]
+fn macos_is_in_the_test_matrix_and_not_in_the_clippy_one() {
+    assert!(os_matrix("test").contains("macos-latest"));
+    assert!(!os_matrix("clippy").contains("macos"));
+}
+
+/// A docs-only PR reports `test (macos-latest)` from Ubuntu; any other filter
+/// answer, an empty one included, takes macOS.
+#[test]
+fn a_docs_only_pr_takes_no_macos_runner() {
+    assert!(ci_job("test").contains(
+        "runs-on: ${{ matrix.os == 'macos-latest' && needs.changes.outputs.platform == 'false' && 'ubuntu-latest' || matrix.os }}\n"
+    ));
 }
 
 /// macOS and Windows legs skip on docs-only changes through `platform`; Ubuntu
@@ -146,6 +186,14 @@ fn the_macos_and_windows_legs_skip_on_docs_and_ubuntu_never_does() {
             job.contains("if: env.GATES != 'false'"),
             "{name}: the step follows the gate"
         );
+        for (step, body) in steps(&job) {
+            if step.starts_with("Gate:") {
+                assert!(
+                    body.contains("env.GATES != 'false'"),
+                    "{name}: `{step}` follows the gate"
+                );
+            }
+        }
         assert!(
             !job.contains("\n    if:"),
             "{name}: the job never skips, so its name reports"
