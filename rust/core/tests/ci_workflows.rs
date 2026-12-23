@@ -619,6 +619,7 @@ fn ci_package_is_the_required_aggregator() {
 }
 
 /// The `run: |` block of the step named `name` in a job, unindented.
+#[cfg(not(windows))]
 fn run_block(job: &str, name: &str) -> String {
     let body = steps(job)
         .into_iter()
