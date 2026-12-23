@@ -60,7 +60,7 @@ After a failed run, running it again for the same merge picks up where it stoppe
 - A GitHub App installed on this repository only, with repository permissions Contents: write, Pull requests: write and Workflows: write. A release branch's workflow files differ from `main`'s, and GitHub refuses such a push without the last one. A permission added later takes effect only once the installation accepts it.
 - Its two secrets, `RELEASE_APP_ID` and `RELEASE_APP_PRIVATE_KEY`, in both the Actions secrets and the Dependabot secrets. A run that Dependabot triggers reads only the Dependabot store.
 - The repository setting "Allow auto-merge".
-- A branch protection rule for `release/*` that requires the same status checks as `main`. Without it a backport PR would merge untested, so `patch-backport.yml` leaves the PR open and fails its run. When a job is added or renamed on `main`, change this rule only after the next minor release: the current release branch still reports the old names.
+- A branch protection rule for `release/*` that requires the same status checks as `main`. Without it a backport PR would merge untested, so `patch-backport.yml` leaves the PR open and fails its run. When a job is added or renamed on `main`, change this rule only after the next minor release: the current release branch still reports the old names. A check removed on `main` comes off this rule at once: a required name that a branch's workflows no longer report blocks its backports, and dropping it blocks none.
 
 The App does the pushes and merges because a push made with `GITHUB_TOKEN` starts no workflow.
 

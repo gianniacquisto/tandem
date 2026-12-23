@@ -110,7 +110,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, ubuntu-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest]
     steps:
       - name: Check out the source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -129,11 +129,12 @@ jobs:
         if: env.GATES != 'false'
         run: cargo clippy --all-targets -- -D warnings
 
-  # The full cargo test suite per OS.
+  # The full cargo test suite per OS, and clippy for macOS.
   test:
     name: test (${{ matrix.os }})
     needs: changes
-    runs-on: ${{ matrix.os }}
+    # A docs-only PR skips every macOS step, so it reports the name from Ubuntu.
+    runs-on: ${{ matrix.os == 'macos-latest' && needs.changes.outputs.platform == 'false' && 'ubuntu-latest' || matrix.os }}
     timeout-minutes: ${{ matrix.os == 'windows-latest' && 30 || 15 }}
     env:
       GATES: ${{ matrix.os == 'ubuntu-latest' && needs.changes.outputs.code || needs.changes.outputs.platform }}
@@ -158,6 +159,11 @@ jobs:
       - name: "Gate: cargo test"
         if: env.GATES != 'false'
         run: cargo test
+
+      # macOS clippy shares this runner, because macOS runners are often short (TAN-1009).
+      - name: "Gate: cargo clippy -D warnings (macOS)"
+        if: ${{ !cancelled() && matrix.os == 'macos-latest' && env.GATES != 'false' && steps.setup.outcome == 'success' }}
+        run: cargo clippy --all-targets -- -D warnings
 
   # The repo's own script checks: retired paths, em dashes, installer, dev script, notice.
   repo-checks:
