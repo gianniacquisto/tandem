@@ -17,6 +17,14 @@ use super::*;
 
 static NEXT_SANDBOX: AtomicUsize = AtomicUsize::new(0);
 
+/// The gate window of a case that races two writers and expects both to be
+/// served. A loaded runner can spend more than the production 2 s on one write
+/// (a Defender scan of the fsync, a slow VM), and the window bounds one
+/// writer's wait for the writer ahead of it. `BUSY_TIMEOUT` stays 2 s, and
+/// `gate::a_configured_gate_window_still_bites_after_a_deliberate_hold` proves
+/// a configured window still bites.
+const SLOW_RUNNER_WINDOW: Duration = Duration::from_secs(60);
+
 /// A throwaway home: `root/home` is the home, `root/user` a sandbox user home,
 /// so "the user's `~/.tandem`" is a path no run may touch unless it resolved
 /// the default.
@@ -172,7 +180,7 @@ mod gate {
             let gate = Arc::clone(&gate);
             let home = home.clone();
             thread::spawn(move || {
-                let _guard = enter_gate(&gate, &home, BUSY_TIMEOUT)
+                let _guard = enter_gate(&gate, &home, SLOW_RUNNER_WINDOW)
                     .expect("the queued writer takes the gate");
                 tx.send(()).expect("the parent is listening");
             })
@@ -208,7 +216,7 @@ mod gate {
             let home = home.clone();
             thread::spawn(move || {
                 let started = Instant::now();
-                let outcome = enter_gate(&gate, &home, BUSY_TIMEOUT).map(|_guard| ());
+                let outcome = enter_gate(&gate, &home, SLOW_RUNNER_WINDOW).map(|_guard| ());
                 let elapsed = started.elapsed();
                 let passes = gate.wait_passes.load(Ordering::Relaxed);
                 let _ = tx.send((outcome, elapsed, passes));
@@ -2471,14 +2479,6 @@ mod writes {
 
     use super::*;
 
-    /// A loaded runner can spend more than the production 2 s on one write (a
-    /// Defender scan of the fsync, a slow VM), and the gate's window bounds one
-    /// writer's wait for the writer ahead of it. The contention case configures
-    /// its own wider window; `BUSY_TIMEOUT` stays 2 s, and
-    /// `gate::a_configured_gate_window_still_bites_after_a_deliberate_hold`
-    /// proves a configured window still bites.
-    const SLOW_RUNNER_WINDOW: Duration = Duration::from_secs(60);
-
     #[test]
     fn the_first_write_has_no_backup() {
         let sandbox = Sandbox::new("backup-first");
@@ -3773,6 +3773,11 @@ mod access {
         assert_eq!(admins(&sandbox), 1);
     }
 
+    /// A store for one side of a race: it waits out a slow write by the other.
+    fn racer(sandbox: &Sandbox) -> Store {
+        sandbox.store().with_gate_timeout(SLOW_RUNNER_WINDOW)
+    }
+
     #[test]
     fn two_admins_demoting_each_other_at_once_leave_one() {
         let sandbox = Sandbox::new("access-race");
@@ -3783,7 +3788,7 @@ mod access {
         for round in 0..2 {
             let results: Vec<_> = if round == 0 {
                 // Each demotes the other.
-                let (a, b) = (sandbox.store(), sandbox.store());
+                let (a, b) = (racer(&sandbox), racer(&sandbox));
                 let first = std::thread::spawn(move || {
                     a.member_set_role_by(
                         "bob",
@@ -3807,7 +3812,7 @@ mod access {
                 let store = sandbox.store();
                 store.member_add("carol", Role::Admin, NOW).unwrap();
                 store.member_add("dave", Role::Admin, NOW).unwrap();
-                let (a, b) = (sandbox.store(), sandbox.store());
+                let (a, b) = (racer(&sandbox), racer(&sandbox));
                 let first = std::thread::spawn(move || a.member_remove("dave", NOW + 1));
                 let second = std::thread::spawn(move || b.member_remove("carol", NOW + 1));
                 let results = vec![first.join().unwrap(), second.join().unwrap()];
@@ -4309,7 +4314,8 @@ mod owner_links {
     #[test]
     fn two_concurrent_takers_have_one_winner() {
         let sandbox = Sandbox::new("owner-link-race");
-        let store = sandbox.store();
+        // The loser queues behind the winner's write.
+        let store = sandbox.store().with_gate_timeout(SLOW_RUNNER_WINDOW);
         probe(&store, &Actor::Human, "first");
         let code = store.owner_link_issue(NOW).unwrap();
 
