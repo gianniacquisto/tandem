@@ -24,7 +24,7 @@ backlog --refine--> ready --sprint: build--> in-review --gate--> done
                       +--- slipped              +--> in-review, assignee human (escalated)
 ```
 
-- **Refine** (`skills/tandem-refine`, human present): a scout picks each ticket's tier, then the refiner grills, writes the brief with its `Size:`, and sets `ready` or parks `on-hold`.
+- **Refine** (`skills/tandem-refine`, human present): a scout picks each ticket's tier, then the refiner grills, writes the brief with its `Size:` (and, on a UI ticket, its `Look:`), and sets `ready` or parks `on-hold`.
 - **Sprint** (`skills/tandem-sprint`): draw up to five `ready` tickets, build each in its own worktree, gate each through the reviewer, fix at most twice, and close with every ticket landed, escalated, slipped or parked.
 - **Drain** (`skills/tandem-sprint`, drain mode): the sprint with no cap and no human in the loop, one ticket after another until no `ready` ticket is left, with a circuit breaker after three failures in a row. For a session left to run on its own.
 - **Scribe** (`skills/tandem-scribe`): at the end of each pass, a scribe keeps what the pass turned up, in the notes or as a proposed docs change.
