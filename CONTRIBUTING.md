@@ -60,6 +60,14 @@ cargo fmt --all --check
 cargo clippy --all-targets -- -D warnings
 ```
 
+### Changing the schema
+
+A new migration in `rust/core/src/store/schema.rs` ([ADR 0031](docs/adr/0031-one-database-the-store.md)) moves `CURRENT_VERSION`, and these move with it in the same pull request:
+
+- **The two fixture databases.** From the repo root, run `Scripts/make-fixture-home.sh`, then `Scripts/make-fixture-home.sh Fixtures/port/board.seed.json Fixtures/port/Board/tandem.db`. `rust/core/tests/fixture_db.rs` compares them byte for byte. A `rusqlite` update that bundles a newer SQLite needs the same two commands.
+- **The three `doctor` goldens**, which print the schema version. In `rust/`, run `TANDEM_BLESS=1 cargo test -p tandem --test goldens goldens_match_the_binary`. It rewrites every golden from your build, so read the diff: only the files in `Fixtures/goldens/doctor/` should change, and only in the version.
+- **The version numbers written into tests**, in `rust/core/src/store/tests.rs`, `rust/cli/tests/home.rs` and `rust/cli/tests/serve.rs`. `cargo test --no-fail-fast` lists the ones left.
+
 ## Browser tests
 
 The board's own JavaScript (`rust/core/src/serve/static/tandem.js`) is covered by a Playwright suite in `e2e/`, a separate Node package so the Rust workspace gains no Node dependency (ADR 0046, amendment of 2026-11-25). It runs a real `tandem serve` on a scratch home and a free port, in Chromium, Firefox and WebKit.
@@ -75,6 +83,8 @@ After the first run, `cd e2e && npm test` is enough once the binary is built (`T
 CI runs the same suite in the `e2e` job on every pull request that touches the static assets, the templates, Rust, `e2e/` or the workflow (`.github/workflows/ci.yml`), and uploads the report, screenshots and traces as the `playwright-report` artifact, pass or fail. That artifact is where a UI change's proof lives.
 
 To add a case for your own UI change, add a `test(...)` to `e2e/tests/board.spec.js`: call `startServer()` from `e2e/tests/harness.js` (it seeds one project, label, ticket and note, and returns `baseURL`, `cli`, `readNote` and `writeNote`), drive the page, assert on the page and on the store, attach a screenshot of the end state with `testInfo.attach('end-state', ...)`, and `await srv.stop()` in a `finally`. Keep the case to one behaviour.
+
+A case that signs in skips WebKit, as cases 16 and 18 do: `test.skip(browserName === 'webkit', ...)`. The session cookie is `Secure`, and Playwright's WebKit on Linux, which CI runs, does not keep it over `http://localhost`. WebKit on macOS does keep it, so without the skip the case passes on a Mac and fails in CI.
 
 ## Run from source
 
@@ -154,6 +164,11 @@ as the owner, open `/people` and use Reissue sign-in key on their row.
 - The served faces are Askama templates and static assets under
   `rust/core/templates/` and `rust/core/src/serve/static/`; `tandem serve` is
   the one door.
+- Do not give a page a `no-referrer` policy, for example in a
+  `<meta name="referrer">` tag. The server sends `Referrer-Policy: same-origin`
+  on every response; under `no-referrer` a browser posts a form with
+  `Origin: null`, and the form guard (`form_policy` in
+  `rust/core/src/serve/guard.rs`) refuses it with `403`.
 - Respect the decisions in [docs/adr/](docs/adr/), and amend the ADR in the
   same pull request when you change what it decided.
 - The tracker is the Tandem board, not GitHub issues: the tracker contract is
