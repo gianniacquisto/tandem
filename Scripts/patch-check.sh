@@ -12,15 +12,63 @@
 # merge cuts no patch. It fails closed: an update with no type, an unknown
 # type, or no update listed at all is a reason too. So is a file other than a
 # Cargo.toml or Cargo.lock: a person can push to a Dependabot branch, and a
-# patch carries only dependency updates.
+# patch carries only dependency updates. So is a commit that holds a person's
+# work (TAN-990): another author or committer, a co-author, or a merge that
+# resolves a conflict or adds a change. That keeps accidents out of a patch and
+# is not a security boundary: a person with push access can forge an author.
+# A git command that fails exits non-zero, never as "nothing found".
 set -eu
 
 sha=${1:?usage: patch-check.sh <merge-sha>}
-others=$(git diff --name-only "$sha^1" "$sha" | grep -vE '(^|/)Cargo\.(toml|lock)$' || true)
+changed=$(git diff --name-only "$sha^1" "$sha")
+others=$(printf '%s' "$changed" | grep -vE '(^|/)Cargo\.(toml|lock)$' || true)
 if [ -n "$others" ]; then
   echo "changes more than Cargo.toml and Cargo.lock: $(printf '%s' "$others" | tr '\n' ' ')"
   exit 0
 fi
+# Says why one commit keeps the merge out of a patch, and stops.
+refuse() {
+  printf '%s. A person decides whether that ships in a patch (docs/releasing.md).\n' "$1"
+  exit 0
+}
+
+commits=$(git rev-list "$sha^1..$sha")
+for commit in $commits; do
+  parents=$(git show -s --format=%P "$commit")
+  short=$(git show -s --format=%h "$commit")
+  author=$(git show -s --format=%an "$commit")
+  case $parents in
+    *' '*' '*)
+      refuse "carries a merge of more than two branches: $short by $author"
+      ;;
+    *' '*)
+      # Empty when git's own merge of the parents gives the same tree, which is
+      # what "Update branch" leaves.
+      resolved=$(git show --remerge-diff --format= --name-only "$commit")
+      [ -z "$resolved" ] ||
+        refuse "carries a merge that resolves a conflict or adds a change: $short by $author"
+      ;;
+    *)
+      email=$(git show -s --format=%ce "$commit")
+      committer=$(git show -s --format=%cn "$commit")
+      [ "$author" = 'dependabot[bot]' ] ||
+        refuse "carries a commit that is not Dependabot's: $short by $author"
+      [ "$email" = 'noreply@github.com' ] ||
+        refuse "carries a commit that is not Dependabot's: $short by $author, committed by $committer"
+      body=$(git show -s --format=%B "$commit")
+      others=$(printf '%s\n' "$body" | tr -d '\r' | awk '
+        tolower($0) ~ /^co-authored-by:/ {
+          sub(/^[^:]*:[ \t]*/, ""); sub(/[ \t]*<[^<>]*>[ \t]*$/, "")
+          if ($0 != "dependabot[bot]") names = names (names == "" ? "" : ", ") $0
+        }
+        END { print names }
+      ')
+      [ -z "$others" ] ||
+        refuse "carries a commit that is not Dependabot's alone: $short by $author, co-authored by $others"
+      ;;
+  esac
+done
+
 messages=$(git log --author='dependabot\[bot\]' --format=%B "$sha^1..$sha")
 
 # One line per listed dependency: `<name> <update-type>`, `unknown` when the
