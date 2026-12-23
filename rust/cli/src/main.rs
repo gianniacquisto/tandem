@@ -1935,7 +1935,3 @@ mod wire_parity {
         }
     }
 }
-
-// TAN-1009 live check: a throwaway macOS-only clippy warning, reverted next.
-#[cfg(target_os = "macos")]
-fn tan_1009_throwaway() {}
