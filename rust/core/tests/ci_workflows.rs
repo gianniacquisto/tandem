@@ -1145,3 +1145,49 @@ fn the_pin_plugin_runs_after_a_successful_tag_release_with_the_app_token() {
         "the workflow never edits the manifest itself"
     );
 }
+
+/// TAN-1007: the retry workflow holds `actions: write`, so it is pinned down:
+/// its permissions and no more, no secret, no trigger that hands it a run, and
+/// no code but `main`'s.
+#[test]
+fn the_retry_workflow_holds_only_what_a_rerun_needs() {
+    let text = std::fs::read_to_string(workflows().join("retry-no-runner.yml"))
+        .expect("retry-no-runner.yml reads")
+        .replace("\r\n", "\n");
+    let code: String = text
+        .lines()
+        .filter(|line| !line.trim_start().starts_with('#'))
+        .map(|line| format!("{line}\n"))
+        .collect();
+    assert!(
+        code.contains("\npermissions:\n  contents: read\n\n"),
+        "the top level only reads"
+    );
+    assert!(
+        code.contains(
+            "\n    permissions:\n      contents: read\n      actions: write\n      \
+             checks: read\n      pull-requests: read\n    steps:\n"
+        ),
+        "the one job holds exactly these rights"
+    );
+    assert_eq!(code.matches("permissions:").count(), 2);
+    assert_eq!(code.matches(": write").count(), 1);
+    for banned in [
+        "secrets.",
+        "workflow_run",
+        "pull_request",
+        "download-artifact",
+    ] {
+        // `pull-requests: read` is a permission; `pull_request` is a trigger.
+        assert!(
+            !code.contains(banned),
+            "retry-no-runner.yml uses `{banned}`"
+        );
+    }
+    assert_eq!(code.matches("uses:").count(), 1, "one action, the checkout");
+    assert!(code.contains("uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"));
+    assert!(code.contains("ref: main\n"), "it checks out `main` alone");
+    assert!(code.contains("persist-credentials: false"));
+    assert!(code.contains("cancel-in-progress: false"));
+    assert!(code.contains("run: sh Scripts/retry-no-runner.sh\n"));
+}

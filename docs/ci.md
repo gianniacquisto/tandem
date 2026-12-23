@@ -1,6 +1,6 @@
 # CI
 
-Two workflows run the checks and the release. [`ci.yml`](../.github/workflows/ci.yml) (`CI`) runs on every pull request, on every push to `main`, and weekly for `deny`. A backport PR into `release/X.Y` runs that branch's own copy ([automatic patch releases](releasing.md#automatic-patch-releases)). [`release.yml`](../.github/workflows/release.yml) builds, verifies, attests and publishes the archives; [releasing.md](releasing.md) describes it.
+Two workflows run the checks and the release, and [a third](#retries-when-a-job-got-no-runner) retries a job that never got a runner. [`ci.yml`](../.github/workflows/ci.yml) (`CI`) runs on every pull request, on every push to `main`, and weekly for `deny`. A backport PR into `release/X.Y` runs that branch's own copy ([automatic patch releases](releasing.md#automatic-patch-releases)). [`release.yml`](../.github/workflows/release.yml) builds, verifies, attests and publishes the archives; [releasing.md](releasing.md) describes it.
 
 ## CI jobs
 
@@ -33,9 +33,22 @@ A skipped leg still reports under its own name. The gate is on the steps and on 
 
 Required: `fmt`, `clippy` and `test` on all three OSes, `contention (windows-latest)`, `repo-checks`, `e2e` and `release`. `release/*` requires the same checks, through its own rule. `deny` is not required on purpose: a new advisory would turn unrelated pull requests red, so it runs on every pull request and weekly instead. `contention` stays required until the test suite review (TAN-978) decides.
 
+## Retries when a job got no runner
+
+GitHub sometimes has no runner free, mostly for macOS. It gives up on a waiting job after about 15 minutes and the run goes red, although nothing in the change is wrong. [`retry-no-runner.yml`](../.github/workflows/retry-no-runner.yml) re-runs such a job by itself, so wait before re-running it by hand. It runs [`Scripts/retry-no-runner.sh`](../Scripts/retry-no-runner.sh), which holds the rules.
+
+- **What**: failed `CI` and `Release` runs from the last 24 hours, for pull requests, pushes to `main` and tags, where a job never got a runner. A job cancelled by a newer push or by a person is not one of those. Weekly and manual runs are not retried.
+- **How often**: a sweep every 10 minutes, or later when GitHub delays its schedules. So an attempt costs GitHub's 15 minutes plus the wait for the next sweep.
+- **The cap**: five attempts in all, the first included. After the fifth the run stays red for a person.
+- **A mixed run**: when a job got no runner and another job really failed (an open advisory in `deny`, say), only the job without a runner is re-run, one job per sweep. The real failure is never re-run and stays red.
+- **Stale runs**: a pull request run is retried only while the PR is open at that head and no newer run exists for it, a tag run only while the tag still names the same commit, and a run on `main` waits until no other run of its workflow on `main` is waiting or in progress.
+- **Reading it**: each sweep's step summary has one line per run it re-ran or skipped, with the reason.
+- **By hand**: `gh workflow run retry-no-runner.yml` is a dry run that only lists the plan; add `-f dry_run=false` to act.
+- **To stop it**: `gh workflow disable retry-no-runner.yml`. GitHub also turns schedules off by itself after 60 days without repository activity; `gh workflow enable retry-no-runner.yml` turns it on again.
+
 ## Why `contention` exists
 
-Windows runners flaked on the store's concurrent-writer cases: two writers over one home answered `Locked`, or lost a row. Ten runs in one job are the evidence that the writers' retry and lock window hold, so a failure there is a red gate, not a re-run.
+Windows runners flaked on the store's concurrent-writer cases: two writers over one home answered `Locked`, or lost a row. Ten runs in one job are the evidence that the writers' retry and lock window hold, so a failure there is a red gate, not a re-run. (A job that never got a runner is [retried](#retries-when-a-job-got-no-runner): nothing ran.)
 
 ## Cache
 
