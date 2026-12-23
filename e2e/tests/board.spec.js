@@ -1111,9 +1111,13 @@ test.describe('Tandem serve browser suite', () => {
             document.documentElement.setAttribute('data-theme', th);
           }, [style, theme]);
           const set = `${style} ${theme}`;
+          // The htmx swap marks the tab after the click returns, and the pointer is still on it.
           await docsItem.locator('.note-tabs__tab').click();
+          await expect(docsItem.locator('.note-tabs__tab')).toHaveAttribute('aria-selected', 'true');
+          await page.mouse.move(0, 0);
           const selected = await readings();
           await aItem.locator('.note-tabs__tab').click();
+          await expect(aItem.locator('.note-tabs__tab')).toHaveAttribute('aria-selected', 'true');
           await page.mouse.move(0, 0);
           const idle = await readings();
           await docsItem.hover();
