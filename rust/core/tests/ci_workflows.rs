@@ -1630,3 +1630,49 @@ fn the_retry_workflow_holds_only_what_a_rerun_needs() {
     assert!(code.contains("persist-credentials: false"));
     assert!(code.contains("run: sh Scripts/retry-no-runner.sh\n"));
 }
+
+/// The top-level `concurrency:` block of `ci.yml`: its text from the key to the
+/// next top-level key.
+fn ci_concurrency() -> String {
+    let text = std::fs::read_to_string(workflows().join("ci.yml"))
+        .expect("ci.yml reads")
+        .replace("\r\n", "\n");
+    let (_, rest) = text
+        .split_once("\nconcurrency:\n")
+        .expect("ci.yml has a top-level concurrency block");
+    let mut block = String::new();
+    for line in rest.lines() {
+        if !line.is_empty() && !line.starts_with(' ') {
+            break;
+        }
+        block.push_str(line);
+        block.push('\n');
+    }
+    block
+}
+
+/// A push to `main` has its own concurrency group, so a waiting push run is
+/// never replaced by a newer push (TAN-989). Only a pull request shares a
+/// group per ref and cancels its older run.
+#[test]
+fn ci_runs_on_main_never_share_a_concurrency_group() {
+    let block = ci_concurrency();
+    let group = block
+        .lines()
+        .find(|line| line.trim_start().starts_with("group:"))
+        .expect("the concurrency block names a group");
+    assert!(
+        group.contains(
+            "${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}"
+        ),
+        "a non-PR run must key its group on its run id, not the shared ref: {group}"
+    );
+    let cancel = block
+        .lines()
+        .find(|line| line.trim_start().starts_with("cancel-in-progress:"))
+        .expect("the concurrency block sets cancel-in-progress");
+    assert!(
+        cancel.contains("${{ github.event_name == 'pull_request' }}"),
+        "only a pull request run cancels the older run: {cancel}"
+    );
+}
