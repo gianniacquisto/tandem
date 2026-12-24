@@ -17,6 +17,8 @@ Two workflows run the checks and the release, and [a third](#retries-when-a-job-
 | `build (<target>)` | the target's | The [build-archive action](../.github/actions/build-archive/action.yml): the release archive as version `0.0.0`, smoked, uploaded as `tandem-<artifact>` | [targets](#targets) | no |
 | `package` | ubuntu | Fails unless `build` succeeded, then stages the listed archives with the installers and verifies `SHA256SUMS` | none | yes |
 
+A pull request keeps one run per ref, and a newer push to it cancels the older run. Every other run, each push to `main` included, has a group of its own, so runs on `main` can overlap and each merge keeps its own result. A waiting push run is never replaced, which is what lets the patch workflow act on every cargo merge (TAN-989).
+
 ## Release jobs
 
 | Job | Runner | What it does | Permissions |

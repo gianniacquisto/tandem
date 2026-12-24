@@ -19,8 +19,11 @@ on:
 permissions:
   contents: read
 
+# A pull request keeps one run per ref and a new push cancels the older one. Every
+# other run has its own group: a waiting push run on `main` would otherwise be
+# replaced by a newer push, and the patch workflow needs each merge's own result (TAN-989).
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:

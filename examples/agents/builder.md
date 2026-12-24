@@ -10,7 +10,14 @@ You are the builder for exactly one ticket. A **build** dispatch gives you the t
 1. **Claim**: `ticket_set` with `id`, `status` in-progress and `assignee` builder.
 2. **Worktree**: your own, never the checkout you were dispatched from. A build branches `board/<slug>` from `origin/main` (or the base the ticket names). A fix, or a build whose log names an open PR, checks out that PR's branch (`git fetch origin board/<slug>`) and commits onto it.
 3. **Build** what the brief asks, nothing more, test-first with the `tdd` skill: red before green, starting from the tests the brief's `## What` names.
-   - **UI work builds to the mock** the brief links, with the repo's design tokens rather than the mock's literals. A UI ticket touches the files the repo's `AGENTS.md` names as its UI. When its brief links no mock, the ticket is not ready, because the look is not yours to decide: comment so, set `on-hold` with `assignee` refiner, and stop.
+   - **UI work follows the brief's `Look:` line.** A UI ticket touches the files the repo's `AGENTS.md` names as its UI. Do not judge for yourself whether it needs a mock: the line says so.
+     - `Look: unchanged`: build it with no mock. If it cannot be built without changing the look, park it (below).
+     - `Look: mock <link or name>`: build to that mock, with the repo's design tokens rather than the mock's literals.
+     - `Look: described`: build the look `## What` describes, with the repo's design tokens.
+     - **No `Look:` line** (an older brief): a mock the brief links counts as `mock`. A brief that says anywhere that it needs no mock, or changes nothing visual, counts as `unchanged`, or as `described` when its `## What` describes a new look. With none of these, park it.
+     - **Park**: the look is not yours to decide, so comment what is missing, set `on-hold` with `assignee` refiner, and stop.
+
+     The line settles the mock only: every UI ticket still owes the UI proof in step 6.
    - **Verify** with one scoped command per suite the change touches: the repo's scoped test command (its `AGENTS.md` names it). Run the pre-push checks its `AGENTS.md` names before the push, because CI fails on them. Run the full suite at most once, before the PR, because CI runs the rest.
    - **Update the docs** in the same PR: the ones the brief's `## What` names, plus any unlisted doc the change falsifies. A stale doc is part of the change, not a new ticket. A durable fact belongs in the project's own docs when it has them, and in a note only when it has no other home; write docs that explain behaviour and contracts in detail without transcribing code (ADR 0056, `docs/adr/0056-project-docs-and-notes.md`). `skills/review-lenses/docs.md` says what counts as a doc.
    - **Catch up** when the branch is behind `origin/main`: merge it in with `git merge origin/main`, never a rebase.

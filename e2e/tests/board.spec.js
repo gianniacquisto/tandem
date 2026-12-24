@@ -1068,6 +1068,78 @@ test.describe('Tandem serve browser suite', () => {
       expect(await textLeft()).toBe(reducedRest);
       await page.mouse.move(0, 0);
 
+      // TAN-986: the folder of the tab that shares a name reads at AA selected, idle and hovered in all
+      // twelve palette sets, and a hovered tab turns its name and folder to full ink.
+      const docsItem = items.filter({ has: page.locator('.note-tabs__folder', { hasText: 'docs' }) });
+      const aItem = items.filter({ has: page.locator('.note-tabs__tab[title="A.md"]') });
+      const readings = () => page.evaluate(() => {
+        const lum = (rgb) => {
+          const c = rgb.match(/[\d.]+/g).slice(0, 3).map((v) => {
+            const x = Number(v) / 255;
+            return x <= 0.03928 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4);
+          });
+          return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+        };
+        const ratio = (fg, bg) => {
+          const [a, b] = [lum(fg), lum(bg)].sort((x, y) => y - x);
+          return (a + 0.05) / (b + 0.05);
+        };
+        const opaque = (el) => {
+          for (let node = el; node; node = node.parentElement) {
+            const bg = getComputedStyle(node).backgroundColor;
+            if (bg !== 'transparent' && !/^rgba\(0, 0, 0, 0\)$/.test(bg)) return bg;
+          }
+          return 'rgb(255, 255, 255)';
+        };
+        const item = [...document.querySelectorAll('.note-tabs__item')]
+          .find((el) => el.querySelector('.note-tabs__folder')?.textContent.trim() === 'docs');
+        const folder = item.querySelector('.note-tabs__folder');
+        const name = item.querySelector('.note-tabs__tab');
+        const ground = opaque(item);
+        return {
+          folder: ratio(getComputedStyle(folder).color, ground),
+          name: ratio(getComputedStyle(name).color, ground),
+          folderColour: getComputedStyle(folder).color,
+          nameColour: getComputedStyle(name).color,
+        };
+      });
+      const checked = [];
+      for (const style of ['neutral', 'tandem', 'nord', 'gruvbox', 'solarized', 'catppuccin']) {
+        for (const theme of ['light', 'dark']) {
+          await page.evaluate(([st, th]) => {
+            document.documentElement.setAttribute('data-style', st);
+            document.documentElement.setAttribute('data-theme', th);
+          }, [style, theme]);
+          const set = `${style} ${theme}`;
+          // The htmx swap marks the tab after the click returns, and the pointer is still on it.
+          await docsItem.locator('.note-tabs__tab').click();
+          await expect(docsItem.locator('.note-tabs__tab')).toHaveAttribute('aria-selected', 'true');
+          await page.mouse.move(0, 0);
+          const selected = await readings();
+          await aItem.locator('.note-tabs__tab').click();
+          await expect(aItem.locator('.note-tabs__tab')).toHaveAttribute('aria-selected', 'true');
+          await page.mouse.move(0, 0);
+          const idle = await readings();
+          await docsItem.hover();
+          const hovered = await readings();
+          await page.mouse.move(0, 0);
+          checked.push({ set, selected, idle, hovered });
+        }
+      }
+      await page.evaluate(() => {
+        document.documentElement.removeAttribute('data-style');
+        document.documentElement.removeAttribute('data-theme');
+      });
+      expect(checked).toHaveLength(12);
+      for (const { set, selected, idle, hovered } of checked) {
+        expect(selected.folder, `${set} selected folder`).toBeGreaterThanOrEqual(4.5);
+        expect(idle.folder, `${set} idle folder`).toBeGreaterThanOrEqual(4.5);
+        expect(hovered.folder, `${set} hovered folder`).toBeGreaterThanOrEqual(4.5);
+        expect(hovered.name, `${set} hovered name`).toBeGreaterThanOrEqual(4.5);
+        expect(hovered.folderColour, `${set} hovered folder is full ink`).toBe(hovered.nameColour);
+      }
+      await aItem.locator('.note-tabs__tab').click();
+
       // Close the first tab through its close button: the next close lands in its slot.
       const slot = before[0].closeLeft;
       await items.first().locator('.note-tabs__close').click();

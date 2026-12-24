@@ -26,10 +26,10 @@ The names are the roster's: `examples/skills/tandem-team/SKILL.md`. The builder 
 
 - **The UI**: Askama templates under `rust/core/templates/`, CSS and JS under `rust/core/src/serve/static/`. A ticket that touches either is a UI ticket.
 - **Tokens**: `--space-gutter`, `--space-row`, `--space-control`, `--space-label`, `--radius-card`, `--hairline`, and the colours. The twelve sets (six styles, light and dark) are selected by `data-style` and `data-theme` on `<html>`, so a new token lands in every set with an AA check in each.
-- **A refine mock** links `tokens.css` and `app.css`, and is checked in all twelve sets.
+- **Refine visuals** are a throwaway prototype in the real board, not a static HTML page. Make a scratch worktree (`git worktree add --detach <scratch dir> origin/main`), edit the real templates, CSS and JS in it, and run that worktree's own script in the background: `SCRATCH_PORT=<free port, never 7700> Scripts/scratch-serve.sh`. It builds, copies `Fixtures/port/Board` into a fresh home and serves on loopback; `SCRATCH_FIXTURE=empty` serves the empty state. The assets are compiled in, so restart it after an edit. A screen that needs sign-in is served by the Token mode recipe below instead. Open it in the browser pane with `preview_start` and its URL, check all twelve sets and the empty, error and long-title states, and leave it running until the human picks. Then describe the picked variant in the brief's `## What` exactly enough to build from, because the prototype does not outlive the pass: stop the server and remove the worktree. Nothing is committed.
 - **Markup contract**: `tandem.js` holds the key handlers, and it and the htmx swaps name the template ids and classes.
-- **Errors** reach the human through `rust/core/src/domain/error.rs` and the wire's `ErrorView`.
-- **No undo**: completing a ticket cannot be undone (ADR 0045), so it counts as a destructive act for the `ux` lens.
+- **Errors** reach the human in the words of `DomainError::message()` (`rust/core/src/domain/error.rs`); an RPC call carries the same words in `WireError` (`rust/core/src/wire/rpc.rs`).
+- **No undo**: completing a ticket has no undo control, only another status write corrects it (ADR 0045), so it counts as a destructive act for the `ux` lens.
 
 ## Build, verify and release in this repo
 
