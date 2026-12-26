@@ -108,6 +108,21 @@ fn rename_to_a_unique_basename_rewrites_to_the_bare_form() {
 }
 
 #[test]
+fn rename_to_and_from_a_clashing_root_name_writes_the_root_form() {
+    let vault = Vault::new("rename-root-clash");
+    vault.stage("x.md", "root");
+    vault.stage("b/y.md", "nested");
+    vault.stage("A.md", "see [[x]]");
+    let notes = vault.notes();
+
+    notes.rename("x.md", "y.md").unwrap();
+    assert_eq!(vault.read("A.md"), "see [[/y]]");
+
+    notes.rename("y.md", "z.md").unwrap();
+    assert_eq!(vault.read("A.md"), "see [[z]]");
+}
+
+#[test]
 fn a_bare_link_broken_by_duplicates_is_not_rewritten() {
     let vault = Vault::new("rename-broken-bare");
     vault.stage("x.md", "root x");

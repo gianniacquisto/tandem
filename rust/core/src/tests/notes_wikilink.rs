@@ -402,12 +402,21 @@ fn every_link_target_resolves_back_to_its_own_note() {
         "c/d/Nested.md",
         "y/Nested Two.md",
         "x/nested two.md",
+        "Port.md",
     ] {
         vault.stage(path, "x");
     }
     let notes = vault.notes();
     let targets = notes.link_targets();
-    assert_eq!(targets.len(), 8);
+    assert_eq!(targets.len(), 9);
+    let target_of = |path: &str| {
+        targets
+            .iter()
+            .find(|(note, _)| note == path)
+            .map(|(_, target)| target.as_str())
+    };
+    assert_eq!(target_of("Port.md"), Some("/Port"));
+    assert_eq!(target_of("Top.md"), Some("Top"));
     for (path, target) in targets {
         assert_eq!(
             notes.resolve(&target),
@@ -415,4 +424,31 @@ fn every_link_target_resolves_back_to_its_own_note() {
             "{target} resolves back to {path}"
         );
     }
+}
+
+#[test]
+fn a_leading_slash_names_the_path_from_the_notes_root() {
+    let vault = Vault::new("targets-root-slash");
+    vault.stage("Port.md", "root");
+    vault.stage("a/Port.md", "nested");
+    let notes = vault.notes();
+
+    let root = LinkResolution::Resolved("Port.md".to_string());
+    for target in ["/Port", "/port", "/PORT.md"] {
+        assert_eq!(notes.resolve(target), root, "{target}");
+    }
+    assert_eq!(
+        notes.resolve("/a/Port"),
+        LinkResolution::Resolved("a/Port.md".to_string())
+    );
+    for target in ["//Port", "/", "Port"] {
+        assert_eq!(notes.resolve(target), LinkResolution::Broken, "{target}");
+    }
+}
+
+#[test]
+fn a_leading_slash_never_falls_back_to_the_bare_rule() {
+    let vault = Vault::new("targets-root-slash-missing");
+    vault.stage("a/Port.md", "nested");
+    assert_eq!(vault.notes().resolve("/Port"), LinkResolution::Broken);
 }

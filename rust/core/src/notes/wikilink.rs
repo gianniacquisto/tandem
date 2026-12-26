@@ -12,6 +12,8 @@ use std::collections::HashMap;
 use comrak::nodes::{AstNode, NodeValue};
 use comrak::{Arena, Options, parse_document};
 
+use super::strip_md;
+
 /// A wikilink as written: `[[target[#fragment][|alias]]]`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Wikilink {
@@ -202,7 +204,10 @@ impl NoteIndex {
     /// without a trailing `.md` on the target. Zero or several is broken.
     ///
     /// A typed target (`project:` or `label:`) resolves first, against the
-    /// board's names; every other target is a note target.
+    /// board's names; every other target is a note target. A note target with a
+    /// `/` is a whole path from the notes root, and one leading `/` is removed
+    /// first, so `/Name` names the root note and never falls back to the bare
+    /// rule.
     pub(crate) fn resolve(&self, target: &str, names: &BoardNames) -> LinkResolution {
         if let Some((is_project, name)) = typed_target(target) {
             return if is_project {
@@ -219,7 +224,9 @@ impl NoteIndex {
         let lowered = target.to_lowercase();
         let lowered = lowered.strip_suffix(".md").unwrap_or(&lowered);
         let matches = if target.contains('/') {
-            self.qualified.get(lowered)
+            // An index lookup only: the target never becomes a filesystem path.
+            self.qualified
+                .get(lowered.strip_prefix('/').unwrap_or(lowered))
         } else {
             self.bare.get(lowered)
         };
@@ -230,13 +237,8 @@ impl NoteIndex {
     }
 }
 
-/// The shortest target that resolves back to each note: the bare basename
-/// without `.md` when no other note shares it (case-insensitive, the rule
-/// [`NoteIndex::resolve`] applies), else the root-relative path without `.md`.
-/// Pairs of `(note path, target)` in the order of `notes`. A root-level note
-/// that shares its basename has no resolving target (a target without `/` is
-/// bare, and bare is ambiguous there); it gets its path, which is as close as
-/// the grammar allows.
+/// The shortest target that resolves back to each note, by the rule of
+/// [`target_for`]. Pairs of `(note path, target)` in the order of `notes`.
 pub(crate) fn shortest_targets(notes: &[String]) -> Vec<(String, String)> {
     let mut counts: HashMap<String, usize> = HashMap::new();
     for note in notes {
@@ -245,19 +247,27 @@ pub(crate) fn shortest_targets(notes: &[String]) -> Vec<(String, String)> {
     notes
         .iter()
         .map(|note| {
-            let path = note.strip_suffix(".md").unwrap_or(note);
-            let target = if counts.get(&base_key(note)) == Some(&1) {
-                path.rsplit('/').next().unwrap_or(path)
-            } else {
-                path
-            };
-            (note.clone(), target.to_string())
+            let clashes = counts.get(&base_key(note)).is_some_and(|count| *count > 1);
+            (note.clone(), target_for(note, clashes))
         })
         .collect()
 }
 
+/// The target Tandem writes for a note, for the picker and the rename and move
+/// rewrites alike: the bare basename when no other note shares it, else the path
+/// without `.md`, which takes a leading `/` for a note at the root (a target
+/// without `/` is bare, and bare is ambiguous there).
+pub(crate) fn target_for(note: &str, clashes: bool) -> String {
+    let path = strip_md(note);
+    match path.rsplit_once('/') {
+        Some((_, base)) if !clashes => base.to_string(),
+        None if clashes => format!("/{path}"),
+        _ => path.to_string(),
+    }
+}
+
 /// The lowercased basename without `.md`: the key the bare rule matches on.
-fn base_key(note: &str) -> String {
+pub(crate) fn base_key(note: &str) -> String {
     let lower = note.to_lowercase();
     let base = lower.rsplit('/').next().unwrap_or(&lower);
     base.strip_suffix(".md").unwrap_or(base).to_string()

@@ -137,7 +137,7 @@ A home written by the Swift app is not read by this binary. Its `tandem.db` is r
 
 The notes are a wiki, not a log: their pages hold what a project is, how to run it, where things live, what is open now, and the decisions behind it. It does not hold the story of what was tried: git history and the ticket comments are that. See [ADR 0033](adr/0033-wiki-is-documentation.md).
 
-Notes are markdown files in folders under `~/.tandem/notes/`, linked with `[[wikilinks]]`. You can edit them with any editor: the notes page and the agent's MCP tools read the files as they are on disk. A rename or a move made through Tandem (the notes page, `tandem-cli note rename`, the `note_move` tool) rewrites the wikilinks that pointed at the old path; a rename made in a file manager does not.
+Notes are markdown files in folders under `~/.tandem/notes/`, linked with `[[wikilinks]]`. You can edit them with any editor: the notes page and the agent's MCP tools read the files as they are on disk. A rename or a move made through Tandem (the notes page, `tandem-cli note rename`, the `note_move` tool) rewrites the wikilinks that pointed at the old path; a rename made in a file manager does not. When two notes share a name, a link writes the path, `[[folder/Name]]`, or `[[/Name]]` for a note at the root.
 
 The convention this repository's own notes follow gives every project one entry point, its **Overview**:
 

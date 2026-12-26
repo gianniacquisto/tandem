@@ -4,6 +4,7 @@
 //! into the folder it is already in is a no-op.
 
 use crate::domain::error::DomainError;
+use crate::notes::wikilink::LinkResolution;
 
 use super::notes_support::Vault;
 
@@ -78,6 +79,25 @@ fn move_into_a_folder_that_leaves_the_basename_ambiguous_rewrites_qualified() {
     vault.notes().move_into("z/x.md", "b").unwrap();
     assert_eq!(vault.read("links.md"), "see [[b/x]]");
     assert_eq!(vault.read("b/x.md"), "the note");
+}
+
+#[test]
+fn a_move_to_a_clashing_root_name_writes_the_root_form_and_back() {
+    let vault = Vault::new("move-root-clash");
+    vault.stage("a/x.md", "the note");
+    vault.stage("b/x.md", "the other note");
+    vault.stage("links.md", "see [[a/x#H|alias]]");
+    let notes = vault.notes();
+
+    notes.move_into("a/x.md", "").unwrap();
+    assert_eq!(vault.read("links.md"), "see [[/x#H|alias]]");
+    assert_eq!(
+        notes.resolve("/x"),
+        LinkResolution::Resolved("x.md".to_string())
+    );
+
+    notes.move_into("x.md", "a").unwrap();
+    assert_eq!(vault.read("links.md"), "see [[a/x#H|alias]]");
 }
 
 #[test]

@@ -39,8 +39,8 @@ use crate::store::StoreError;
 use self::locked::LockedDirectory;
 
 use self::wikilink::{
-    LinkOccurrence, LinkResolution, NoteIndex, link_occurrences, rewrite_links,
-    rewrite_typed_links, shortest_targets,
+    LinkOccurrence, LinkResolution, NoteIndex, base_key, link_occurrences, rewrite_links,
+    rewrite_typed_links, shortest_targets, target_for,
 };
 
 pub use self::graph::{GraphScope, NoteGraph, NoteGraphEdge, NoteGraphNode};
@@ -1430,22 +1430,16 @@ fn is_descendant(url: &Path, ancestor: &Path) -> bool {
     standardize(url).starts_with(standardize(ancestor))
 }
 
-/// The canonical target for a moved note: the bare basename when unique in the
-/// post-move set, the qualified path when it is not.
+/// The target a rewrite writes for a moved note: [`target_for`], with the
+/// basename clash counted in the post-move set.
 fn canonical_link_target(new_path: &str, post_move: &HashSet<String>) -> String {
-    let bare = strip_md(new_path.rsplit('/').next().unwrap_or(new_path));
-    let bare_lower = bare.to_lowercase();
-    let count = post_move
+    let key = base_key(new_path);
+    let clashes = post_move
         .iter()
-        .filter(|note| {
-            strip_md(note.rsplit('/').next().unwrap_or(note)).to_lowercase() == bare_lower
-        })
-        .count();
-    if count == 1 {
-        bare.to_string()
-    } else {
-        strip_md(new_path).to_string()
-    }
+        .filter(|note| base_key(note) == key)
+        .count()
+        > 1;
+    target_for(new_path, clashes)
 }
 
 /// The first case-insensitive occurrence of `needle` in `haystack`, as byte

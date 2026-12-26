@@ -125,7 +125,7 @@ Changing where a note or a folder sits in the notes: the name stays, the path ch
 _Avoid_: mv, relocate, drag (the gesture, not the operation)
 
 **Wikilink**:
-An in-note reference to another note, written `[[target]]` with an optional `#fragment` and `|alias`, resolved live by case-insensitive name against the notes; a wikilink that resolves to no note is a broken link. The typed form `[[project:Name]]` or `[[label:Name]]` links to a board project or label instead, resolved case-insensitively against the board (ADR 0054).
+An in-note reference to another note, written `[[target]]` with an optional `#fragment` and `|alias`, resolved live by case-insensitive name against the notes; a wikilink that resolves to no note is a broken link. When two notes share a name, write the path, `[[folder/Name]]`, or `[[/Name]]` for a note at the root. The typed form `[[project:Name]]` or `[[label:Name]]` links to a board project or label instead, resolved case-insensitively against the board (ADR 0054).
 _Avoid_: internal link, embed
 
 **Backlink**:
