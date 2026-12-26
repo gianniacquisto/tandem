@@ -325,6 +325,24 @@ fn lock_bumps_names_each_crate_whose_version_moved() {
     assert_eq!(run.stdout.trim(), "sha2 0.11.1 0.11.3");
 }
 
+/// A commit as GitHub records one of Dependabot's: its author, and GitHub's
+/// own address as the committer.
+fn commit_as_dependabot(dir: &Path, message: &str) {
+    git(dir, &["add", "-A"]);
+    git(
+        dir,
+        &[
+            "-c",
+            "committer.email=noreply@github.com",
+            "commit",
+            "-q",
+            "--author=dependabot[bot] <support@github.com>",
+            "-m",
+            message,
+        ],
+    );
+}
+
 /// A Dependabot PR merged on `main`, its commit message ending in the metadata
 /// block Dependabot writes, one entry per `update-type` given.
 fn merge_dependabot(dir: &Path, update_types: &[&str]) -> String {
@@ -336,19 +354,18 @@ fn merge_dependabot(dir: &Path, update_types: &[&str]) -> String {
         }
     }
     message.push_str("...\n");
+    dependabot_branch(dir, &message);
+    merge_branch(dir)
+}
+
+fn dependabot_branch(dir: &Path, message: &str) {
     git(dir, &["switch", "-q", "-c", "dependabot/cargo/dep", "main"]);
     std::fs::write(dir.join("Cargo.lock"), "dep").unwrap();
-    git(dir, &["add", "-A"]);
-    git(
-        dir,
-        &[
-            "commit",
-            "-q",
-            "--author=dependabot[bot] <support@github.com>",
-            "-m",
-            &message,
-        ],
-    );
+    commit_as_dependabot(dir, message);
+}
+
+/// Merges the Dependabot branch into `main`, as the PR's merge button does.
+fn merge_branch(dir: &Path) -> String {
     git(dir, &["switch", "-q", "main"]);
     git(
         dir,
@@ -409,16 +426,9 @@ fn patch_check_refuses_an_update_with_no_known_type() {
 fn patch_check_reads_a_merge_that_is_a_single_commit() {
     let dir = repo("check-squash");
     std::fs::write(dir.join("Cargo.lock"), "dep").unwrap();
-    git(&dir, &["add", "-A"]);
-    git(
+    commit_as_dependabot(
         &dir,
-        &[
-            "commit",
-            "-q",
-            "--author=dependabot[bot] <support@github.com>",
-            "-m",
-            "Bump dep\n\n- dependency-name: dep\n  update-type: version-update:semver-major",
-        ],
+        "Bump dep\n\n- dependency-name: dep\n  update-type: version-update:semver-major",
     );
     let run = sh(&dir, "patch-check.sh", &["HEAD"]);
     assert!(run.ok, "{}", run.stderr);
@@ -431,13 +441,131 @@ fn patch_check_refuses_a_change_outside_the_cargo_files() {
     let dir = repo("check-extra");
     std::fs::write(dir.join("src.rs"), "x").unwrap();
     std::fs::write(dir.join("Cargo.lock"), "x").unwrap();
-    git(&dir, &["add", "-A"]);
     let message = "Bump\n\n- dependency-name: dep\n  update-type: version-update:semver-patch";
-    let author = "--author=dependabot[bot] <support@github.com>";
-    git(&dir, &["commit", "-q", author, "-m", message]);
+    commit_as_dependabot(&dir, message);
     let run = sh(&dir, "patch-check.sh", &["HEAD"]);
     assert!(run.ok, "{}", run.stderr);
     assert!(run.stdout.contains("src.rs"), "{:?}", run.stdout);
+}
+
+const PATCH_BUMP: &str = "Bump dep\n\n---\nupdated-dependencies:\n\
+- dependency-name: dep\n  update-type: version-update:semver-patch\n...\n";
+
+/// Commits everything as a person, under a name of their own.
+fn commit_as_person(dir: &Path, message: &str) {
+    git(dir, &["add", "-A"]);
+    let author = "--author=Jane Doe <jane@example.com>";
+    git(dir, &["commit", "-q", author, "-m", message]);
+}
+
+fn check_refuses(dir: &Path, sha: &str, names: &[&str]) {
+    let run = sh(dir, "patch-check.sh", &[sha]);
+    assert!(run.ok, "{}", run.stderr);
+    assert_eq!(run.stdout.lines().count(), 1, "{:?}", run.stdout);
+    for name in names {
+        assert!(run.stdout.contains(name), "{name}: {:?}", run.stdout);
+    }
+}
+
+#[test]
+fn patch_check_refuses_a_persons_commit_to_the_lock() {
+    let dir = repo("check-person");
+    dependabot_branch(&dir, PATCH_BUMP);
+    std::fs::write(dir.join("Cargo.lock"), "dep and more").unwrap();
+    commit_as_person(&dir, "add a crate");
+    let added = git(&dir, &["rev-parse", "--short", "HEAD"]);
+    let merge = merge_branch(&dir);
+    check_refuses(&dir, &merge, &["Jane Doe", &added]);
+}
+
+/// `git commit --amend` keeps the author and changes the committer.
+#[test]
+fn patch_check_refuses_a_dependabot_commit_a_person_amended() {
+    let dir = repo("check-amend");
+    dependabot_branch(&dir, PATCH_BUMP);
+    std::fs::write(dir.join("Cargo.lock"), "amended").unwrap();
+    git(&dir, &["add", "-A"]);
+    git(&dir, &["commit", "-q", "--amend", "--no-edit"]);
+    let merge = merge_branch(&dir);
+    check_refuses(&dir, &merge, &["dependabot[bot]", "committed by t"]);
+}
+
+/// "Update branch" adds a merge of `main` that carries nothing of its own.
+#[test]
+fn patch_check_passes_a_clean_merge_of_main_into_the_branch() {
+    let dir = repo("check-update");
+    dependabot_branch(&dir, PATCH_BUMP);
+    git(&dir, &["switch", "-q", "main"]);
+    std::fs::write(dir.join("other.rs"), "x").unwrap();
+    commit_as_person(&dir, "other work");
+    git(&dir, &["switch", "-q", "dependabot/cargo/dep"]);
+    git(
+        &dir,
+        &["merge", "-q", "--no-ff", "-m", "Merge main", "main"],
+    );
+    let merge = merge_branch(&dir);
+    let run = sh(&dir, "patch-check.sh", &[&merge]);
+    assert!(run.ok, "{}", run.stderr);
+    assert_eq!(run.stdout, "");
+}
+
+#[test]
+fn patch_check_refuses_a_merge_of_main_a_person_resolved() {
+    let dir = repo("check-resolved");
+    dependabot_branch(&dir, PATCH_BUMP);
+    git(&dir, &["switch", "-q", "main"]);
+    std::fs::write(dir.join("Cargo.lock"), "main").unwrap();
+    commit_as_person(&dir, "lock on main");
+    git(&dir, &["switch", "-q", "dependabot/cargo/dep"]);
+    // The merge stops on the conflict, so `git` above would refuse its status.
+    let status = Command::new("git")
+        .current_dir(&dir)
+        .args(["-c", "user.name=t", "-c", "user.email=t@example.com"])
+        .args(["merge", "-q", "--no-ff", "main"])
+        .output()
+        .expect("git runs")
+        .status;
+    assert!(!status.success(), "the lock conflicts");
+    std::fs::write(dir.join("Cargo.lock"), "resolved").unwrap();
+    commit_as_person(&dir, "Merge main");
+    let resolved = git(&dir, &["rev-parse", "--short", "HEAD"]);
+    let merge = merge_branch(&dir);
+    check_refuses(
+        &dir,
+        &merge,
+        &[
+            "resolves a conflict or adds a change",
+            "Jane Doe",
+            &resolved,
+        ],
+    );
+}
+
+/// A squash folds a person's commit into one that Dependabot still authors.
+#[test]
+fn patch_check_refuses_a_persons_co_author_trailer() {
+    let dir = repo("check-coauthor");
+    std::fs::write(dir.join("Cargo.lock"), "dep").unwrap();
+    commit_as_dependabot(&dir, PATCH_BUMP);
+    let alone = sh(&dir, "patch-check.sh", &["HEAD"]);
+    assert!(alone.ok, "{}", alone.stderr);
+    assert_eq!(alone.stdout, "");
+
+    std::fs::write(dir.join("Cargo.lock"), "dep and more").unwrap();
+    let message = format!(
+        "{PATCH_BUMP}\nco-authored-by: dependabot[bot] <support@github.com>\n\
+Co-Authored-By: Jane %s\\n Doe <jane@example.com>\n"
+    );
+    commit_as_dependabot(&dir, &message);
+    check_refuses(&dir, "HEAD", &["co-authored by Jane %s\\n Doe."]);
+}
+
+/// A git command that fails must not read as "nothing found".
+#[test]
+fn patch_check_fails_on_a_commit_git_cannot_read() {
+    let dir = repo("check-bad-sha");
+    let run = sh(&dir, "patch-check.sh", &["no-such-commit"]);
+    assert!(!run.ok, "{:?}", run.stdout);
 }
 
 /// A crate in `rust/` with no registry dependency, so cargo needs no network.
