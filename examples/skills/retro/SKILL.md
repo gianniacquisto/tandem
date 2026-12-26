@@ -14,7 +14,7 @@ You find improvements to the coding agent's **environment** (the files, skills, 
 
 ## The bar
 
-A finding is filed only with all three: an **anchor** (a `file:line`, an exact command, or a message that shows the cost), a **named cost**, and **the owner's next move**. Look for: hard-to-find files, a mistake a check could have caught (a check that exists but is unwired is the finding), a rule the reviewer should enforce, expensive tool calls, instructions that changed nothing, and information the agent never had. More than five findings usually means the bar slipped: keep the clearest and say what you dropped.
+A finding is filed only with all three: an **anchor** (a `file:line`, an exact command, or a message that shows the cost), a **named cost**, and **the owner's next move**. Look for: hard-to-find files, a mistake a check could have caught (a check that exists but is unwired is the finding), a rule the reviewer should enforce, expensive tool calls, instructions that changed nothing, and information the agent never had. A mechanical mistake (a fixed pattern, a banned call, a file in the wrong place) is filed as a deterministic check, not a written rule, because a check catches it every time. A repo with no guardrail, neither a pre-commit hook nor a CI check, is itself a finding. More than five findings usually means the bar slipped: keep the clearest and say what you dropped.
 
 ## File
 
