@@ -456,6 +456,13 @@
     return button;
   }
 
+  // The one "Not saved" line for a refused write. The reason may or may not
+  // carry its own full stop (server messages do, the script's own reasons do
+  // not), so the helper owns the stop and it appears exactly once.
+  function notSavedLine(reason) {
+    return 'Not saved: ' + String(reason).replace(/\.$/, '') + '.';
+  }
+
   function showFailure(sheet, field, failure) {
     var control = sheetControl(sheet, field);
     var note = sheet.querySelector('[data-field-note="' + field + '"]');
@@ -469,7 +476,7 @@
         note.appendChild(document.createTextNode('/'));
         note.appendChild(noteButton('Use theirs', 'data-field-theirs'));
       } else {
-        note.appendChild(document.createTextNode('Not saved: ' + failure.reason + '. '));
+        note.appendChild(document.createTextNode(notSavedLine(failure.reason) + ' '));
         if (!failure.final) note.appendChild(noteButton('Retry', 'data-field-retry'));
       }
       note.classList.remove('is-notice');
@@ -964,7 +971,7 @@
     parts.input.classList.add('is-failed');
     parts.slot.textContent = 'Not saved';
     parts.slot.setAttribute('data-state', 'failed');
-    parts.note.textContent = 'Not saved: ' + reason.replace(/\.$/, '') + '. Escape puts back the saved name.';
+    parts.note.textContent = notSavedLine(reason) + ' Escape puts back the saved name.';
     parts.note.classList.remove('is-notice');
     parts.note.hidden = false;
   }
