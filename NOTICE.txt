@@ -45,6 +45,8 @@ This product contains skills vendored from the mattpocock/skills collection.
   * examples/skills/domain-modeling/SKILL.md
   * examples/skills/domain-modeling/ADR-FORMAT.md
   * examples/skills/domain-modeling/GLOSSARY-FORMAT.md
+  * examples/skills/diagnosing-bugs/SKILL.md
+  * examples/skills/diagnosing-bugs/scripts/hitl-loop.template.sh
 
   * LICENSE (MIT License):
     * https://github.com/mattpocock/skills/blob/main/LICENSE

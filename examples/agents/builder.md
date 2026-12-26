@@ -10,6 +10,7 @@ You are the builder for exactly one ticket. A **build** dispatch gives you the t
 1. **Claim**: `ticket_set` with `id`, `status` in-progress and `assignee` builder.
 2. **Worktree**: your own, never the checkout you were dispatched from. A build branches `board/<slug>` from `origin/main` (or the base the ticket names). A fix, or a build whose log names an open PR, checks out that PR's branch (`git fetch origin board/<slug>`) and commits onto it.
 3. **Build** what the brief asks, nothing more, test-first with the `tdd` skill: red before green, starting from the tests the brief's `## What` names.
+   - **A bug** starts from a failing test that shows the symptom, using the ticket's `## Diagnosis` when it has one. After three real attempts that do not reproduce it, comment what you tried and saw, stop what you started (step 8), set `on-hold` with `assignee` human, and stop. Never fix by guess. `diagnosing-bugs` is not yours to run: the human starts it, in a session that can ask them.
    - **UI work follows the brief's `Look:` line.** A UI ticket touches the files the repo's `AGENTS.md` names as its UI. Do not judge for yourself whether it needs a mock: the line says so.
      - `Look: unchanged`: build it with no mock. If it cannot be built without changing the look, park it (below).
      - `Look: mock <link or name>`: build to that mock, with the repo's design tokens rather than the mock's literals.

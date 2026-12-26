@@ -26,6 +26,7 @@ You are the refine pass: a `backlog` ticket becomes a `ready` one, a brief a bui
    - `Look: described`: the look changes and `## What` describes it exactly enough to build from (element, placement, wording, states), with no mock to open. Use it when the human picked from a visual that is not kept, or agreed to go without one; say which under **Decided against**.
 4. **Split when it is more than one pass.** File the parts in the project, in the parent's status, with `ticket_block` edges for their order. A spec that fits one pass stays one ticket.
 5. **Set the status the brief earns**: `ready` when `## Open questions` is empty and it fits one pass; `on-hold` with `assignee` human when a human decision is open, the question at the top with your recommendation and each choice's consequence; `on-hold` with a `## Blocked on` section when it waits on other work. No human to answer means no brief: park it `on-hold` with `assignee` human and the frontier.
+   A bug does not need a known cause to be `ready`, only steps that reproduce it. When the steps are missing or unreliable, park it `on-hold` with `assignee` human and suggest running `diagnosing-bugs`.
 6. **Report one line**: the ticket (named by the Naming tickets rule in `AGENTS.md`: ref, title, gist), its new status, and what the human must answer, or that nothing does.
 
 One ticket per pass. A label that does not exist is the human's to add: file into the project, unlabelled, and say so.

@@ -49,7 +49,7 @@ fn the_notice_keeps_the_mit_notice_and_lists_real_skills() {
             seen += 1;
         }
     }
-    assert_eq!(seen, 10);
+    assert_eq!(seen, 12);
 }
 
 /// The reverse direction: a file that ships inside a vendored skill's folder
