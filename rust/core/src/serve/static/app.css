@@ -4361,7 +4361,7 @@ html[data-style="catppuccin"][data-theme="light"] .board__column[data-status="do
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-  color: var(--shadow);
+  color: var(--ink-dim);
   font-size: 11.5px;
 }
 
@@ -4390,6 +4390,13 @@ html[data-style="catppuccin"][data-theme="light"] .board__column[data-status="do
 
 .note-tabs__item:hover {
   background: var(--sand);
+}
+
+/* A hovered tab reads at full ink: the name and the folder both, since the
+ * folder's own colour would otherwise stop it inheriting. */
+.note-tabs__item:hover .note-tabs__tab,
+.note-tabs__item:hover .note-tabs__folder {
+  color: var(--ink);
 }
 
 .note-tabs__item:has(.note-tabs__tab[aria-selected="true"]) {

@@ -690,6 +690,53 @@ fn board_scrollbar_thumb_token_reaches_three_to_one_on_paper_in_every_palette() 
     }
 }
 
+/// TAN-986: a notes tab's folder is the one visible mark that tells two tabs
+/// with one name apart, so it is drawn in `--ink-dim` (idle and selected), and a
+/// hovered tab takes `--ink` for its name and its folder. Both grounds reach AA
+/// in all twelve sets: `--ink-dim` on the idle strip and the selected tab, and
+/// `--ink` on the hover ground.
+#[test]
+fn notes_tab_folder_reads_ink_dim_and_turns_to_ink_on_hover() {
+    let folder = app_rules()
+        .into_iter()
+        .find(|(sel, _)| sel == ".note-tabs__folder")
+        .expect("the folder rule")
+        .1;
+    assert!(folder.contains("color: var(--ink-dim);"), "{folder}");
+    assert!(!folder.contains("var(--shadow)"), "{folder}");
+    let hover = app_rules()
+        .into_iter()
+        .find(|(sel, _)| {
+            sel.contains(".note-tabs__item:hover .note-tabs__tab")
+                && sel.contains(".note-tabs__item:hover .note-tabs__folder")
+        })
+        .expect("a hover rule that names the tab and the folder")
+        .1;
+    assert!(hover.contains("color: var(--ink);"), "{hover}");
+
+    for (label, set) in [
+        ("neutral light", &NEUTRAL_LIGHT[..]),
+        ("neutral dark", &NEUTRAL_DARK[..]),
+        ("tandem light", &TANDEM_LIGHT[..]),
+        ("tandem dark", &TANDEM_DARK[..]),
+        ("nord light", &NORD_LIGHT[..]),
+        ("nord dark", &NORD_DARK[..]),
+        ("gruvbox light", &GRUVBOX_LIGHT[..]),
+        ("gruvbox dark", &GRUVBOX_DARK[..]),
+        ("solarized light", &SOLARIZED_LIGHT[..]),
+        ("solarized dark", &SOLARIZED_DARK[..]),
+        ("catppuccin light", &CATPPUCCIN_LIGHT[..]),
+        ("catppuccin dark", &CATPPUCCIN_DARK[..]),
+    ] {
+        for ground in ["--parchment", "--paper"] {
+            let ratio = contrast(value(set, "--ink-dim"), value(set, ground));
+            assert!(ratio >= 4.5, "{label}: --ink-dim on {ground} is {ratio:.2}");
+        }
+        let ratio = contrast(value(set, "--ink"), value(set, "--sand"));
+        assert!(ratio >= 4.5, "{label}: --ink on --sand is {ratio:.2}");
+    }
+}
+
 /// The first raw colour literal a stylesheet holds, if any: a hex value,
 /// `rgb()` or `hsl()`. A selector's `#id` is not a colour, and the check reads a
 /// hex run only when it is three, six or eight digits long and ends at a
