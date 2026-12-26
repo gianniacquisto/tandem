@@ -42,6 +42,9 @@ This product contains skills vendored from the mattpocock/skills collection.
   * examples/skills/tdd/mocking.md
   * examples/skills/writing-for-agents/SKILL.md
   * examples/skills/writing-for-agents/SKILL-MECHANICS.md
+  * examples/skills/domain-modeling/SKILL.md
+  * examples/skills/domain-modeling/ADR-FORMAT.md
+  * examples/skills/domain-modeling/GLOSSARY-FORMAT.md
 
   * LICENSE (MIT License):
     * https://github.com/mattpocock/skills/blob/main/LICENSE

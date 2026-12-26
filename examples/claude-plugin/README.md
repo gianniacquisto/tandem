@@ -47,7 +47,7 @@ The plugin's root is `examples/`, so the examples load as they are, with no copy
 | --- | --- | --- |
 | Manifest | `examples/.claude-plugin/plugin.json` | Names the plugin and points at the two files below. |
 | MCP server | `claude-plugin/mcp.json` | Registers `tandem` as a streamable-HTTP server at `http://127.0.0.1:7700/mcp`. |
-| Skills | `examples/skills/` | Every skill there: refine, sprint, tidy, interview, retro, review lenses, the team roster and the general skills (`grilling`, `tdd`, `writing-for-agents`). |
+| Skills | `examples/skills/` | Every skill there: refine, sprint, tidy, interview, retro, review lenses, the team roster and the general skills (`grilling`, `tdd`, `writing-for-agents`, `domain-modeling`). |
 | Agents | `examples/agents/` | Every agent there: `scout`, `refiner`, `builder`, `reviewer`. |
 | Hook | `claude-plugin/hooks.json`, `claude-plugin/scripts/check-serve.sh` | On session start or resume: is the server up, does it match the binary, is a newer release out. Silent when all three are fine. |
 

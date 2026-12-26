@@ -1,6 +1,6 @@
 # Architecture decision records
 
-One file per decision, numbered in the order they were taken. A record is never rewritten: a later decision amends or supersedes it, and says so at the top of the older file.
+One file per decision, numbered in the order they were taken. A later decision amends an earlier record, and says so at the top of the older file, or replaces it. When a replaced record is deleted is the default rule in [`ADR-FORMAT.md`](../../examples/skills/domain-modeling/ADR-FORMAT.md) ("When a decision changes"), which this repo follows ([ADR 0059](0059-replaced-records-are-deleted.md)).
 
 Tandem has changed shape twice since the early records: the Swift app became a Rust core, and [ADR 0045](0045-the-board-and-notes-cut.md) and [ADR 0046](0046-tandem-serve-and-single-binary-distribution.md) then cut the product to a board and a notes store served by one binary. Many records describe surfaces that no longer exist. This index says which ones still bind.
 
@@ -28,6 +28,7 @@ The status comes from each record's own header and from the "Prior records" list
 - **In force**: no later record supersedes it. Where a later record amends it, the amendment is named. This is the record trail, not a fresh check of the code.
 - **Superseded**: a later record replaces the decision, named in the row.
 - **Surface retired** or **Overtaken**: no record supersedes it by name, but ADR 0045 retired the surface it describes, or current practice has moved on. Read it as history.
+- **Deleted**: the record was fully replaced or retired, and its file is gone from the tree. The row has no link to it. The notes say what became of it and which commit removed it (see "Deleting a record").
 
 ## Index
 
@@ -89,10 +90,19 @@ The status comes from each record's own header and from the "Prior records" list
 | 0053 | [One prefix per project](0053-one-prefix-per-project.md) | In force | The project owns the ref key and the counter (schema v16); a ticket stores its project and never changes it; there is no default area; a label is optional inside one project; retired refs resolve through `ticket_aliases`. Amends 0039 and 0047. |
 | 0054 | [Notes link to projects and labels](0054-notes-link-to-projects-and-labels.md) | In force | Typed wikilinks `[[project:X]]` and `[[label:x]]` resolve against the board; an orphan has no link in or out and is not filed under a project folder; `note_health` reports `unmatchedFolders`; the graph's node and edge types. Amends 0005. |
 | 0055 | [The notes store is called notes](0055-the-notes-store-is-called-notes.md) | In force | Supersedes 0015 on the word: the store is notes, one file is a note; the on-disk folder, export entry, doctor check and Rust names moved with it (TAN-862), with a one-time migration. |
-| 0056 | [Durable knowledge goes in the project's own docs](0056-project-docs-and-notes.md) | In force | Amends 0033: if the project has its own docs, a durable fact goes there through the project's process; otherwise it goes in the notes; already recorded elsewhere, nowhere new. Docs explain in detail and do not transcribe code. |
+| 0056 | [Durable knowledge goes in the project's own docs](0056-project-docs-and-notes.md) | In force, amended by 0059 | Amends 0033: if the project has its own docs, a durable fact goes there through the project's process; otherwise it goes in the notes; already recorded elsewhere, nowhere new. Docs explain in detail and do not transcribe code. |
 | 0057 | [The core is AGPL](0057-the-core-is-agpl.md) | In force | The core is AGPL-3.0-only, `examples/` stays MIT, past releases stay MIT, with the CLA of TAN-859. |
 | 0058 | [Single sign-on through an outside identity provider, and the owner link](0058-single-sign-on-and-the-owner-link.md) | In force, amends 0049 and 0052 | The instance is a relying party only; outbound network only when a provider is configured; identity is the (issuer, subject) pair; a configured provider means SSO only; the owner link is the single-use bootstrap and recovery code from the host. |
+| 0059 | [A replaced record is deleted](0059-replaced-records-are-deleted.md) | In force, amends 0056 | A fully replaced record is deleted and its index row stays. A partly amended one stays. |
 
 ## Adding a record
 
-Take the next free number, add the file with a `> **Status:** ...` line under its title, and add its row here in the same change. `rust/core/tests/adr_index.rs` fails when a record has no row or no status line. When a record supersedes or amends an older one, say so at the top of the older file and update that row too.
+Take the number above the highest in this folder or in the index, add the file with a `> **Status:** ...` line under its title, and add its row here in the same change. `rust/core/tests/adr_index.rs` fails when a record has no row or no status line. When a record supersedes or amends an older one, say so at the top of the older file and update that row too. Every record keeps its status line, because partly amended records stay.
+
+## Deleting a record
+
+- **The row**: the title loses its link, the status is `Deleted`, and the notes say `Replaced by` or `Retired by` with a link to the record or doc, then `Removed in` with the commit id in backticks. Use `Retired by` when no record replaced the decision directly, for example when [ADR 0045](0045-the-board-and-notes-cut.md) cut the surface it described.
+- **Two commits**: a commit cannot contain its own id, so the pull request deletes the file in one commit and fills in the row in the next. Pull requests here land as merge commits, so the id survives.
+- **Citations**: other records, and the lists on this page, cite a deleted record by number or link to the index, never to the missing file.
+
+`rust/core/tests/adr_index.rs` fails when a row links a record that is not there, or when a `Deleted` row lacks what replaced or retired it or the commit id.

@@ -14,7 +14,7 @@ Each tier works without the next.
 
 Claude Code users can skip tier 1's setup: this folder is also a Claude Code plugin (`.claude-plugin/plugin.json`, `claude-plugin/`) that installs the connection and every skill and agent here in one step, pinned to the latest release (see `claude-plugin/README.md`).
 
-Also here: `skills/tandem-team` (a roster template: replace it with your own) and general skills (`grilling`, `tdd`, `writing-for-agents`).
+Also here: `skills/tandem-team` (a roster template: replace it with your own) and general skills (`grilling`, `tdd`, `writing-for-agents`, `domain-modeling`).
 
 ## The workflow
 
