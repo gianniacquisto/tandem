@@ -92,7 +92,11 @@ fn every_file_of_a_vendored_skill_is_listed_in_the_notice() {
         }
     }
     assert!(vendored > 0, "no vendored skills found");
-    assert!(missing.is_empty(), "not in NOTICE.txt:\n{}", missing.join("\n"));
+    assert!(
+        missing.is_empty(),
+        "not in NOTICE.txt:\n{}",
+        missing.join("\n")
+    );
 }
 
 #[test]

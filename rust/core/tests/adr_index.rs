@@ -115,7 +115,10 @@ fn the_row_check_passes_good_rows_and_names_bad_ones() {
     // Good: a live record, a number that never landed, and both kinds of
     // deleted row.
     assert_eq!(count("| 0002 | [New](0002-new.md) | In force | |"), 0);
-    assert_eq!(count("| 0028 | (none) | Never landed | A branch did not merge. |"), 0);
+    assert_eq!(
+        count("| 0028 | (none) | Never landed | A branch did not merge. |"),
+        0
+    );
     assert_eq!(
         count("| 0001 | Old | Deleted | Replaced by [0002](0002-new.md). Removed in `0a1b2c3`. |"),
         0
