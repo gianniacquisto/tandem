@@ -2,7 +2,7 @@
 
 > **Status:** In force as amended by 0047 (single door). See [the index](README.md).
 
-[ADR 0001](0001-store-protocol.md) fixed the store protocol and [ADR 0003](0003-distribution.md) decided how agents reach it: an MCP stdio server, `tandem-mcp`, shipped **inside** the app bundle and reached at its in-bundle path, exposing three tools — `list`, `add`, `complete` — whose descriptions are specified verbatim as *"the agent's only documentation"* (the app spec and its tool-contract ticket). The app's wayfinder map cut the alternative on purpose: *"CLI adapter for non-MCP agents or shell scripting — the MCP server is the agent surface."* We decided: **the MCP server retires and a command-line binary, `tandem-cli`, becomes the agent face.** It ships in the app bundle and is reached at its in-bundle path exactly as `tandem-mcp` is today; it linked TandemCore and wrote the store **directly**, under the same sidecar lock the app took; it is **agents-only**, with one output path (store-schema JSON on stdout, the short actionable text on stderr); its grammar is namespaced (`tandem-cli todo list|add|complete`, `tandem-cli note rename`); and the tool descriptions move **verbatim** into a `tandem` skill that owns the contract.
+[ADR 0001](0001-store-protocol.md) fixed the store protocol and [ADR 0003](README.md) decided how agents reach it: an MCP stdio server, `tandem-mcp`, shipped **inside** the app bundle and reached at its in-bundle path, exposing three tools (`list`, `add`, `complete`) whose descriptions are specified verbatim as *"the agent's only documentation"* (the app spec and its tool-contract ticket). The app's wayfinder map cut the alternative on purpose: *"CLI adapter for non-MCP agents or shell scripting: the MCP server is the agent surface."* We decided: **the MCP server retires and a command-line binary, `tandem-cli`, becomes the agent face.** It ships in the app bundle and is reached at its in-bundle path exactly as `tandem-mcp` is today; it linked TandemCore and wrote the store **directly**, under the same sidecar lock the app took; it is **agents-only**, with one output path (store-schema JSON on stdout, the short actionable text on stderr); its grammar is namespaced (`tandem-cli todo list|add|complete`, `tandem-cli note rename`); and the tool descriptions move **verbatim** into a `tandem` skill that owns the contract.
 
 ## Why the protocol was never the problem
 
@@ -32,7 +32,7 @@
 - **`write` and `delete` are out.** The agent's own file tools already write, and the app's conflict detection is built for external writers; `delete` in the core is permanent (only the GUI wraps a Trash move) and rewrites no links, so it would be `rm` with more typing.
 - **This reverses a scope cut, narrowly and on the record.** The bikeshed spec's "the agent surface is the on-disk files" now holds for every notes operation but `rename`, and ADR 0004's clause (b) — the lock "in case MCP note tools ever return" — is answered by a CLI that takes the same lock, not by note tools.
 
-> **Amended 2026-10-18 ([ADR 0016](0016-note-capture.md)):** the `note` namespace is now **two** verbs — `rename` plus `capture`, the raw memory-note write whose naming and queue invariant the filesystem cannot own. Everything below still governs `create` / `write` / `delete`, which stay out.
+> **Amended 2026-10-18 ([ADR 0016](README.md)):** the `note` namespace is now **two** verbs: `rename` plus `capture`, the raw memory-note write whose naming and queue invariant the filesystem cannot own. Everything below still governs `create` / `write` / `delete`, which stay out.
 
 ## Rejected
 
@@ -60,7 +60,7 @@
 
 > **Amended 2026-10-21:** the "Candidate 5" consequence above no longer holds as written — the test seam now depends on the `tandem-cli` product, so the CLI's own path is reachable by the suite, and the CLI's stdin branch is one boundary decision of its own. The decision is unchanged: the core keeps the rule, the CLI calls it unchanged, and a second test target is still rejected. See the amendment below.
 
-Amends [ADR 0003](0003-distribution.md) — the in-bundle agent binary stays, its "a cask cannot install onto `PATH`" premise is corrected, and the MCP server it shipped is retired. Supersedes the agent-surface scope cut in the app's wayfinder map and the MCP-server sections of the app spec and the distribution spec.
+Amends [ADR 0003](README.md): the in-bundle agent binary stays, its "a cask cannot install onto `PATH`" premise is corrected, and the MCP server it shipped is retired. Supersedes the agent-surface scope cut in the app's wayfinder map and the MCP-server sections of the app spec and the distribution spec.
 
 > **Planning notes.** The tracker documents cited above were retired on 2026-10-21 — the bikeshed is canonical for that prose. They remain in this repo's git history; their ground is in the bikeshed's project notes.
 

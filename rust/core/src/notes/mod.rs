@@ -7,7 +7,7 @@
 //!   separators; pre-existing violators on disk are still shown and edited.
 //! - **Frontmatter** — tolerated, opaque: the core never parses note text.
 //! - **Locking** — writes take an exclusive `flock` on the sidecar lockfile
-//!   (`<home>/notes.lock`, outside the vault, ADR 0011), held across the whole
+//!   (`<home>/notes.lock`, outside the vault, ADR 0004), held across the whole
 //!   operation, multi-file ones included. Readers take no lock.
 //! - **Atomic writes** — same-directory temp + fsync + `rename(2)`; orphaned temps
 //!   older than 60 s are swept under the lock.

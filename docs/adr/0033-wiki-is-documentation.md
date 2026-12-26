@@ -2,13 +2,15 @@
 
 > **Status:** In force, amended by [ADR 0056](0056-project-docs-and-notes.md), which adds where a fact goes when the project has its own docs. See [the index](README.md).
 
+> **Amended 2026-12-26:** the session records this record names as the record of how work went have ended. Since [ADR 0045](0045-the-board-and-notes-cut.md) that record is the ticket comment log.
+
 The value review (`4147A3ED`, 2026-10-26) put the question to the human and got one answer: the bikeshed is **for both readers** — a real project wiki a human reads and acts on, and the orientation surface an agent opens before it touches code. A cold read of the vault made the same point from the other side: the Overview's `Where left off` and the Risks, Gotchas and Decisions pages carried every fact the work needed, while the Index's forty-five `Next:` lines carried almost none, and several were stale. A stale `Next:` is worse than no line, because a human treats it as status and an agent treats it as truth. [ADR 0004](0004-vault-protocol.md) settled the vault's protocol and [ADR 0015](0015-bikeshed-not-vault.md) settled that the bikeshed is not a second vault; neither says who each page is *for*. This record does.
 
 ## Decision
 
 - **One wiki, two readers.** The curated notes under `projects/**` and `topics/` are documentation, written in prose a human can read start to finish, and they are the orientation surface a session reads first ([`AGENTS.md`](../../AGENTS.md)). The two jobs are not served by writing twice: a page that states its role plainly is readable by both.
 - **The wiki holds current truth and decisions.** Current truth is what the project is, how to run it, where things live, and what is open now. Decisions are the ADRs' — referenced with a short rationale, never copied; the ADR stays in the repo, and [ADR 0004](0004-vault-protocol.md)'s index-not-copy rule already says so.
-- **The journal is out.** The narrative of what was tried, in what order, and with what result is not a wiki page. Git history is that record, and the ended session records ([ADR 0027](0027-session-records.md)) are the prose one. A page holds no changelog, no dated diary and no `Next:` line.
+- **The journal is out.** The narrative of what was tried, in what order, and with what result is not a wiki page. Git history is that record, and the ended session records ([ADR 0027](README.md)) are the prose one. A page holds no changelog, no dated diary and no `Next:` line.
 - **Each page has one job.**
 
   | Page | Its job |
@@ -30,7 +32,7 @@ The value review (`4147A3ED`, 2026-10-26) put the question to the human and got 
 - **A stated role is what keeps a page small.** "One job" is a budget as much as a description: the Overview links out instead of deepening, the Decisions page indexes instead of arguing, and a retired risk is deleted rather than dated in place.
 - **The README cannot carry a project's current state.** It is the front door for the product, not for a project's live threads; the Overview is where the reader arrives and the state is true as of its last review. One line in the README is the whole cost of the bridge.
 - **A dated page is a page a reader can trust.** Without a date, a stale page reads exactly like a fresh one. `Reviewed <date>` and the mtime give the reader the one thing that decides whether to act on what they read.
-- **The record of work already exists twice.** Git history holds what changed; the session records hold how the work went ([ADR 0027](0027-session-records.md)). A journal page would be the third copy, and the one nobody updates.
+- **The record of work already exists twice.** Git history holds what changed; the session records hold how the work went ([ADR 0027](README.md)). A journal page would be the third copy, and the one nobody updates.
 
 ## Decided against
 

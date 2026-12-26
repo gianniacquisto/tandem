@@ -35,15 +35,15 @@ Decided 2026-11-13 (CUT-1).
 
 ## Prior records
 
-- **[ADR 0012](0012-editor-formatting.md)** is superseded. The formatting toolbar and inline live preview described there belong to the editor that this cut retires.
-- **[ADR 0016](0016-note-capture.md)** is superseded. The capture verb and the hidden `.raw/` layer are retired; notes are written through the normal note verbs.
-- **[ADR 0026](0026-agent-prompts-and-portable-setup.md)** is superseded. The prompts and skills survive as examples under `examples/`, not as a face a setup command installs.
-- **[ADR 0027](0027-session-records.md)** is superseded. A pass is recorded in its ticket comments; the session table and its verbs are retired.
-- **[ADR 0029](0029-the-ceremony-set.md)** is superseded. The roster, sprint cycle and retro ceremonies go; the ticket comment log survives as the work record.
-- **[ADR 0032](0032-sprint-records.md)** is superseded. The sprint row and its close go with the sprint surface.
-- **[ADR 0034](0034-agent-face-in-the-artifact.md)** is superseded. The artifact carries the core and its UI, not an agent face.
+- **[ADR 0012](README.md)** is superseded. The formatting toolbar and inline live preview described there belong to the editor that this cut retires.
+- **[ADR 0016](README.md)** is superseded. The capture verb and the hidden `.raw/` layer are retired; notes are written through the normal note verbs.
+- **[ADR 0026](README.md)** is superseded. The prompts and skills survive as examples under `examples/`, not as a face a setup command installs.
+- **[ADR 0027](README.md)** is superseded. A pass is recorded in its ticket comments; the session table and its verbs are retired.
+- **[ADR 0029](README.md)** is superseded. The roster, sprint cycle and retro ceremonies go; the ticket comment log survives as the work record.
+- **[ADR 0032](README.md)** is superseded. The sprint row and its close go with the sprint surface.
+- **[ADR 0034](README.md)** is superseded. The artifact carries the core and its UI, not an agent face.
 - **[ADR 0035](0035-ticket-dependencies.md)** is amended. The `ticket_dependencies` table, the derived block and the write-time refusals stand; its `tickets.link` reference and its sprint-draw clause retire with the surfaces that owned them.
-- **[ADR 0038](0038-the-harness-home.md)** is superseded. The app ships no harness, so the harness home and its reader retire.
+- **[ADR 0038](README.md)** is superseded. The app ships no harness, so the harness home and its reader retire.
 - **[ADR 0041](0041-workflows-are-data.md)** is superseded in its data half. The workflow and stage tables, the workflow verbs and `Status::Custom` retire; the board draws the six fixed stages again. [ADR 0043](0043-the-board-draws-one-axis.md)'s one-axis board stands, with fixed stages in place of the active workflow's stages.
 - **[ADR 0042](0042-the-bikeshed-editor-is-a-block-editor.md)** is superseded. The block editor and its dependencies retire; the `<textarea>` and preview take the editor's place.
 - **[ADR 0044](0044-agent-skill-lens.md)** is amended. The lens table, the specialist readers and their comments stand as examples under `examples/`; the repo-root prose pin suite (`rust/core/src/tests/scaffold_convention.rs`) retires with this cut, so the drift it caught is a reviewer's read.

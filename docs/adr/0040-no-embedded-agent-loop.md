@@ -23,6 +23,6 @@ The embedded path cost a private-home seam, pinned-version upkeep and a second o
 
 ## Consequences
 
-- [ADR 0038](0038-the-harness-home.md) is superseded by this record.
+- [ADR 0038](README.md) is superseded by this record.
 - `Scripts/check-harness-home.py` and `app/scripts/prepare-harness.mjs` are retired with the code they proved and staged.
 - Packaging carries the core and the agent face only; the `harness` CI job and the release harness assertions go with them.

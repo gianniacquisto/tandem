@@ -1,8 +1,8 @@
-> **Superseded 2026-11-13 by [ADR 0046](0046-tandem-serve-and-single-binary-distribution.md):** the Electron shell retires. The same Rust core serves an Askama and htmx board over loopback from `tandem serve`, so the one stack is now one binary with no renderer bundle.
+> **Amended 2026-11-13 by [ADR 0046](0046-tandem-serve-and-single-binary-distribution.md):** the Electron shell retires. The same Rust core serves an Askama and htmx board over loopback from `tandem serve`, so the one stack is now one binary with no renderer bundle.
 
 # One stack: a Rust core and an Electron shell, one app for three platforms
 
-> **Status:** Superseded by 0046. See [the index](README.md).
+> **Status:** In force as amended by 0046: the Rust core, the bundled SQLite and the one home stand; the Electron shell, the React renderer and the `rpc` mode are retired. See [the index](README.md).
 
 > **Amended 2026-11-09 by [ADR 0042](0042-the-bikeshed-editor-is-a-block-editor.md):** the CM6 bundle is no longer the reason the UI is a webview; the renderer and its block editor are. The rest of this decision stands.
 
