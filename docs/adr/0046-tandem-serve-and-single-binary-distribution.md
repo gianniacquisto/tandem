@@ -1,6 +1,6 @@
 # Tandem serve: one binary, one loopback server, server-rendered HTML
 
-> **Status:** In force, amended by 0047 (single door). See [the index](README.md).
+> **Status:** In force, amended by 0047 (single door) and on 2026-12-26 (signing). See [the index](README.md).
 
 Tandem's Rust core already owns the domain, the store and the wire, but the UI still needs a second stack to draw it: Electron spawns the core over stdio and a React renderer talks JSON-RPC back. The next step is one binary. Keeping `POST /api/rpc` alive for the React face would preserve a transport that a server-rendered board replaces in the same release, so the cut merges the transport phase and the HTML phase into one decision.
 
@@ -30,6 +30,14 @@ Decision bullet 1 gains application logging: `tandem serve` writes its log to st
 ## Amendment (2026-11-25)
 
 TAN-482 adds one Node toolchain, scoped to browser tests. The `e2e/` folder holds a Playwright package that drives a real `tandem serve` in Chromium, Firefox and WebKit, and one CI job (`e2e` in `rust.yml`) runs it. The decision "no Node toolchain" still holds for the product: the binary, the Rust workspace, `release.yml` and every other job stay Cargo-only, and `no_workflow_invokes_node_or_npm` narrows to "only the `e2e` job in `rust.yml` may invoke Node or npm". The risky browser code (card drag, the block editor, autosave and flush on leave) cannot be exercised by a fake DOM, which does not model `beforeinput`, composition or drag events. The job skips when a change touches neither the static assets, the templates, `e2e/`, Rust nor the workflow, and uploads the report, a screenshot per case and the traces on every run.
+
+## Amendment (2026-12-26)
+
+Releases are not signed with a Developer ID and are not notarized. This carries over the decision ADR 0003 recorded, which would otherwise go with that record.
+
+A Developer ID and notarization would remove the macOS first-launch friction entirely. The $99 a year Apple account they need is deferred. The revisit trigger first written (a first user stuck at first launch) fired for the owner on 2026-10-13, and the owner chose documented deferral. The next revisit is any external report of the friction.
+
+The workaround is to remove the quarantine flag: see [installing](../install-paths.md#install-upgrade-reinstall-uninstall) for what the installer does and [troubleshooting](../troubleshooting.md#installing-and-upgrading) for an archive unpacked by hand. User-facing docs state the warning and the fix, not why the deferral.
 
 ## Why
 
