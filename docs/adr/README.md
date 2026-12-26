@@ -27,7 +27,7 @@ The status comes from each record's own header and from the "Prior records" list
 
 - **In force**: no later record supersedes it. Where a later record amends it, the amendment is named. This is the record trail, not a fresh check of the code.
 - **Superseded**: a later record replaces the decision, named in the row.
-- **Surface retired** or **Overtaken**: no record supersedes it by name, but ADR 0045 retired the surface it describes, or current practice has moved on. Read it as history.
+- **Surface retired**: no record supersedes it by name, but ADR 0045 retired the surface it describes. Read it as history.
 - **Deleted**: the record was fully replaced or retired, and its file is gone from the tree. The row has no link to it. The notes say what became of it and which commit removed it (see "Deleting a record").
 
 ## Index
@@ -43,7 +43,7 @@ The status comes from each record's own header and from the "Prior records" list
 | 0007 | [Locked directory](0007-locked-directory.md) | In force | One primitive owns the lock and atomic-write mechanics. |
 | 0008 | [Vault path rule](0008-vault-path-rule.md) | In force | One validation rule for note paths. |
 | 0009 | [The agent face is a CLI](0009-cli-agent-face.md) | In force as amended by 0047 (single door) | Agents now reach Tandem over MCP on `tandem serve`; the CLI is the human's and the scripts' door. The "one dispatch" rule stands. |
-| 0010 | [A todo may link to a note](0010-todo-note-links.md) | Surface retired by 0045 | `tickets.link` and ticket-to-note promotion were cut. |
+| 0010 | [A todo may link to a note](0010-todo-note-links.md) | Surface retired by 0045 | The `link` field is still stored, returned and shown, and nothing in the app sets it. TAN-1017 removes both. |
 | 0011 | [Chosen vault](0011-chosen-vault.md) | Surface retired by 0045 | The settings that stored the choice were cut; the notes live at `<home>/bikeshed`. |
 | 0012 | [Editor formatting](0012-editor-formatting.md) | Superseded by 0045 | Amended earlier by 0042. |
 | 0013 | [Bikeshed folders](0013-bikeshed-folders.md) | In force | Folders are plain directories. |
@@ -52,7 +52,7 @@ The status comes from each record's own header and from the "Prior records" list
 | 0016 | [Note capture](0016-note-capture.md) | Superseded by 0045 | The capture verb and the hidden `.raw/` layer. |
 | 0017 | [The ticket model](0017-the-ticket-model.md) | In force as amended | Amended by 0031, 0041 and 0043. Status is six fixed stages again since 0045. |
 | 0018 | [Rolling store backup](0018-rolling-store-backup.md) | In force, amended by 0031 | The backup is `tandem.db.bak`. |
-| 0019 | [Integration branch](0019-integration-branch.md) | Overtaken | Its `dev` integration branch is gone: [CONTRIBUTING](../../CONTRIBUTING.md) makes `main` the trunk that pull requests target. No record supersedes this one by name. |
+| 0019 | [Integration branch](0019-integration-branch.md) | In force as amended | `main` is the trunk, a release is a lightweight tag on its head, and patches come from `release/X.Y` branches. The `dev` split was reversed on 2026-10-29. The only record of these rules. |
 | 0020 | [Origin field](0020-origin-field.md) | In force | Who filed a ticket is stamped at add. |
 | 0021 | [A note can become a ticket](0021-note-to-todo.md) | Surface retired by 0045 | Promotion between notes and tickets was cut. |
 | 0022 | [Bikeshed move](0022-bikeshed-move.md) | In force | A move is the same transaction as a rename. |
@@ -70,12 +70,12 @@ The status comes from each record's own header and from the "Prior records" list
 | 0034 | [Agent face in the artifact](0034-agent-face-in-the-artifact.md) | Superseded by 0045 | The binary ships no agent face and no installer for one. |
 | 0035 | [Ticket dependencies](0035-ticket-dependencies.md) | In force, amended by 0045 | The edge and the derived block stand; the `tickets.link` and sprint-draw clauses retired. |
 | 0036 | [The tag bumps the tap](0036-the-tag-bumps-the-tap.md) | Superseded by 0046 | |
-| 0037 | [One stack: Rust core, Electron UI](0037-one-stack-rust-core-electron-ui.md) | Superseded by 0046 | The Rust core stands; the Electron shell retired. |
+| 0037 | [One stack: Rust core, Electron UI](0037-one-stack-rust-core-electron-ui.md) | In force, amended by 0046 | The Rust core, the bundled SQLite and the one home stand; the Electron shell, the React renderer and the `rpc` mode are retired. |
 | 0038 | [The harness home](0038-the-harness-home.md) | Superseded by 0040 | |
 | 0039 | [Projects own lanes](0039-projects-own-lanes.md) | In force as amended | Its "lane" is today's label (0047). The board no longer groups by project (0043). Refs are project-keyed and there is no default area (0053). |
 | 0040 | [No embedded agent loop](0040-no-embedded-agent-loop.md) | In force | Tandem runs no agent; orchestration stays outside it. |
 | 0041 | [Workflows are data](0041-workflows-are-data.md) | Superseded by 0045 in its data half | The workflow tables and custom stages retired. |
-| 0042 | [The bikeshed editor is a block editor](0042-the-bikeshed-editor-is-a-block-editor.md) | Superseded by 0045 | The served notes page has its own editor in `rust/core/src/serve/static/tandem.js`; no record describes it yet. |
+| 0042 | [The bikeshed editor is a block editor](0042-the-bikeshed-editor-is-a-block-editor.md) | In force in part, amended by 0045 | The block model and its dependencies are retired; the 2026-11-22 amendment on the `[[` menu still describes the app's live editor. |
 | 0043 | [The board draws one axis](0043-the-board-draws-one-axis.md) | In force, amended by 0045 | One column per stage, with the six fixed stages. Its "lane" is today's label. |
 | 0044 | [Agent, skill and lens](0044-agent-skill-lens.md) | In force, amended by 0045 | The lenses stand as examples under `examples/`. |
 | 0045 | [The board and notes cut](0045-the-board-and-notes-cut.md) | In force | |

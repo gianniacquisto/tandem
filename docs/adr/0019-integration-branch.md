@@ -1,6 +1,6 @@
 # Integration branch: `dev` takes merges, `main` tracks the latest tag
 
-> **Status:** Overtaken. See [the index](README.md).
+> **Status:** In force as amended: `main` is the trunk and takes merges, a release is a lightweight tag on its head, and patches come from `release/X.Y` branches. The `dev` split the body describes first was reversed on 2026-10-29. See [the index](README.md).
 
 `main` was both the integration branch and the release line. A fix merged after a tag made `main` diverge from the shipped build, so "install what is on main" and "install the latest release" were two different acts, and the v0.13.0 → v0.14.0 sequence depended on the human remembering which was true.
 
