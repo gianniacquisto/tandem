@@ -1,6 +1,6 @@
 # Durable knowledge goes in the project's own docs; notes hold what has no other home
 
-> **Status:** In force. Amends [ADR 0033](0033-wiki-is-documentation.md). See [the index](README.md).
+> **Status:** In force. Amends [ADR 0033](0033-wiki-is-documentation.md). "ADRs are amended, never rewritten" under Decided against is amended by [ADR 0059](0059-replaced-records-are-deleted.md): a fully replaced record is deleted. See [the index](README.md).
 
 Agents write to two places: a project's own documentation and the Tandem notes. [ADR 0033](0033-wiki-is-documentation.md) says what the notes are for, but not where they end and a project's docs begin, so a fact could land in both, or in the wrong one. This is a product rule for any user's project, software or not, and Tandem's own repo is one case of it.
 

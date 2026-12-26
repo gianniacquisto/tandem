@@ -169,8 +169,9 @@ as the owner, open `/people` and use Reissue sign-in key on their row.
   on every response; under `no-referrer` a browser posts a form with
   `Origin: null`, and the form guard (`form_policy` in
   `rust/core/src/serve/guard.rs`) refuses it with `403`.
-- Respect the decisions in [docs/adr/](docs/adr/), and amend the ADR in the
-  same pull request when you change what it decided.
+- Respect the decisions in [docs/adr/](docs/adr/). When you change what one
+  decided, amend or replace the ADR in the same pull request
+  ([docs/adr/README.md](docs/adr/README.md)).
 - The tracker is the Tandem board, not GitHub issues: the tracker contract is
   the starter instructions ([examples/AGENTS.md](examples/AGENTS.md)). A
   ticket's description is written once as the brief and appended to with the

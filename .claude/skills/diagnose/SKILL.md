@@ -5,7 +5,9 @@ description: "Reproduce and diagnose a Tandem bug or UX issue on a scratch serve
 
 # Diagnose
 
-The loop runs on a **scratch** server: this checkout's build, serving a throwaway copy of a committed fixture home on `127.0.0.1:7790`. The human's own `tandem serve` (port 7700, `~/.tandem`) is their real board; the diagnosis reads and writes only the scratch one, and files its finding on the real one.
+The method (the loop, the hypotheses, the probes, where to stop and what to write) is [`diagnosing-bugs`](../../../examples/skills/diagnosing-bugs/SKILL.md): read it first. This file adds what is Tandem's own.
+
+The method's loop runs against a **scratch** server: this checkout's build, serving a throwaway copy of a committed fixture home on `127.0.0.1:7790`. The human's own `tandem serve` (port 7700, `~/.tandem`) is their real board; the diagnosis reads and writes only the scratch one, and files its finding on the real one.
 
 ## 1. Start the scratch server
 
@@ -15,7 +17,7 @@ Done when the board renders in the browser pane and `preview_logs` shows the `sc
 
 ## 2. Reproduce until red
 
-Drive the board in the browser pane (`find`, `computer`, `form_input`) along the path the report describes. The loop is **red** when the failure is an observable you can quote:
+Drive the board in the browser pane (`find`, `computer`, `form_input`) along the path the report describes. On this board a red signal shows as:
 
 - a screenshot or `read_page` text showing the wrong state;
 - an error in `read_console_messages` (`tandem.js` logs every failed card move and note save there);
@@ -23,8 +25,6 @@ Drive the board in the browser pane (`find`, `computer`, `form_input`) along the
 - a `WARN` or `ERROR` line in `preview_logs` (`level: "error"`, or `search` for the route).
 
 An agent-side bug reproduces through the scratch server's `/mcp`: run the CLI against it, `TANDEM_SERVER=http://127.0.0.1:7790 TANDEM_AGENT=builder rust/target/debug/tandem <verb> ...`, so the actor is recorded the way an agent's write would be. The plugin's MCP tools reach the human's real server, never the scratch one.
-
-A report that will not go red after three honest attempts is a finding too: say what you tried and what you saw.
 
 ## 3. Gather the evidence
 
@@ -44,11 +44,11 @@ Collect every source, not only the first that shows something:
 
 Reset the viewport with `preset: "desktop"` when done.
 
-## 5. Find the cause
+## 5. Where the code lives
 
-Trace the red observable to code: templates in `rust/core/templates/`, client behaviour in `rust/core/src/serve/static/tandem.js`, routes in `rust/core/src/serve/`, error wording in `rust/core/src/domain/error.rs`. The cause is found when you can name the file and line and say why it produces exactly the observable from step 2.
+Templates in `rust/core/templates/`, client behaviour in `rust/core/src/serve/static/tandem.js`, routes in `rust/core/src/serve/`, error wording in `rust/core/src/domain/error.rs`.
 
 ## 6. Record and stop
 
-- File the finding on the human's board with `ticket_add`: the steps to red, the quoted evidence from step 3, the cause as `path:line`, and the fixture used. A fix the human asked for runs test-first through the `tdd` skill.
+- Record the result on the human's board as `diagnosing-bugs` says under "Stop and record", and name the fixture you used.
 - `preview_stop` the scratch server. Its home is in the temp folder and is not cleaned by hand.

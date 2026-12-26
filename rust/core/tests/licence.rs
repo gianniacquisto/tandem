@@ -49,7 +49,54 @@ fn the_notice_keeps_the_mit_notice_and_lists_real_skills() {
             seen += 1;
         }
     }
-    assert_eq!(seen, 7);
+    assert_eq!(seen, 12);
+}
+
+/// The reverse direction: a file that ships inside a vendored skill's folder
+/// is listed, so a new one cannot go unattributed.
+#[test]
+fn every_file_of_a_vendored_skill_is_listed_in_the_notice() {
+    let n = read("NOTICE.txt");
+    let skills = root().join("examples/skills");
+    let mut missing = Vec::new();
+    let mut vendored = 0;
+    for skill in std::fs::read_dir(&skills).expect("examples/skills lists") {
+        let dir = skill.expect("entry").path();
+        let Ok(head) = std::fs::read_to_string(dir.join("SKILL.md")) else {
+            continue;
+        };
+        if !head.contains("mattpocock/skills") {
+            continue;
+        }
+        vendored += 1;
+        let mut pending = vec![dir];
+        while let Some(d) = pending.pop() {
+            for entry in std::fs::read_dir(&d).expect("skill folder lists") {
+                let path = entry.expect("entry").path();
+                if path.is_dir() {
+                    pending.push(path);
+                    continue;
+                }
+                let rel = path
+                    .strip_prefix(&skills)
+                    .expect("under examples/skills")
+                    .components()
+                    .map(|c| c.as_os_str().to_string_lossy())
+                    .collect::<Vec<_>>()
+                    .join("/");
+                let line = format!("* examples/skills/{rel}");
+                if !n.lines().any(|l| l.trim() == line) {
+                    missing.push(line);
+                }
+            }
+        }
+    }
+    assert!(vendored > 0, "no vendored skills found");
+    assert!(
+        missing.is_empty(),
+        "not in NOTICE.txt:\n{}",
+        missing.join("\n")
+    );
 }
 
 #[test]
